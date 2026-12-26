@@ -38,7 +38,7 @@ class Pipe1D {
         struct Parameters {
             std::vector<Section> sections;  // contiguous; a diameter jump belongs between two pipes
             double cellSize = 0.04;         // m, target; the actual size is length / cellCount
-            int minCells = 6;
+            int minCells = 3;
             int maxCells = 200;             // long pipes are coarsened so a run never exceeds this
             double wallTemperature = 700.0; // K
             double initialPressure = 101325.0;

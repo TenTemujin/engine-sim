@@ -32,7 +32,7 @@ class NetworkStepper {
         template <class Task> void advance(StepWorkers &workers, double dt, const Task &task) {
             const int steps = subSteps(dt);
             for (int step = 0; step < steps; ++step) {
-                prepare(dt / steps);
+                prepare(workers, dt / steps);
                 workers.run(shareCount(), [&](int i) {
                     advanceShare(m_shares[i], dt / steps);
                     if (step == steps - 1) {
@@ -56,7 +56,7 @@ class NetworkStepper {
 
         int shareCount() const { return static_cast<int>(m_shares.size()); }
         int subSteps(double dt) const;
-        void prepare(double dt);
+        void prepare(StepWorkers &workers, double dt);
         void advanceShare(const Share &share, double dt);
         void advancePort(const Part &part, double dt);
         void finish(double dt);
@@ -64,6 +64,7 @@ class NetworkStepper {
         std::vector<ExhaustNetwork *> m_networks;
         std::vector<char> m_behind;     // networks whose pipes advance this time
         std::vector<Share> m_shares;
+        std::vector<Part> m_boundaries;     // junctions and open ends, of all networks
         std::vector<Part> m_sharedPorts;    // ports on volumes that belong to no single cylinder
 };
 

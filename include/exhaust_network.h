@@ -168,12 +168,16 @@ class ExhaustNetwork {
                       double *facePressure) const;
         void applyPortFlux(GasSystem &port, const double *flux, double dt) const;
         void applyNetworkBoundaries(double dt);
-        void applyTurbine(Pipe1D &before, Pipe1D &behind, double dt);
+        void fillTurbineVolumes(Pipe1D &before, Pipe1D &behind, double dt);
+        void expandThroughTurbine(double dt);
         GasSystem m_volute, m_turbineOutlet;
         double cflStep() const;
         void syncPipes();
-        // Parts of syncPipes(): the boundaries of all pipes, then every pipe by itself, then the accounts
+        // Parts of syncPipes(): every boundary between pipes by itself, then every pipe by itself, then the accounts
         virtual void prepareSync();
+        virtual int boundaryCount() const;
+        void applyBoundary(int i, double dt);
+        virtual void finishBoundaries();
         virtual void advancePipe(int i);
         virtual void finishSync();
         virtual int pipeCount() const { return primaryCount() + collectorPipeCount(); }

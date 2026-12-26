@@ -564,7 +564,7 @@ void ExhaustNetwork::junctionN(JunctionEnd *ends, int count, Junction &jn) const
         if (!(d < 0)) break;
         const double nx = ps - gv / d;
         if (!(nx > 0)) break;
-        if (std::fabs(nx - ps) < 1e-8 * ps) { ps = nx; ok = true; break; }
+        if (std::fabs(nx - ps) < 1e-5 * ps) { ps = nx; ok = true; break; }
         ps = nx;
     }
     if (!ok) {
@@ -608,7 +608,7 @@ void ExhaustNetwork::junctionN(JunctionEnd *ends, int count, Junction &jn) const
     };
     double scale = 0;
     for (int k = 0; k < count; ++k) scale += E[k].A * E[k].r * E[k].c;
-    const double tol = 1e-9 * scale;
+    const double tol = 1e-7 * scale;
     double pa = ps, fa = balance(pa);
     if (std::fabs(fa) > tol) {
         double pb = pa * (1 + 1e-4), fb = balance(pb);
@@ -618,7 +618,7 @@ void ExhaustNetwork::junctionN(JunctionEnd *ends, int count, Junction &jn) const
             const double pn = pb - fb * (pb - pa) / (fb - fa);
             if (!(pn > 0)) break;
             pa = pb; fa = fb; pb = pn; fb = balance(pb);
-            if (std::fabs(fb) <= tol || std::fabs(pb - pa) < 1e-10 * pb) { done = true; break; }
+            if (std::fabs(fb) <= tol || std::fabs(pb - pa) < 1e-9 * pb) { done = true; break; }
         }
         if (done) ps = pb;
         else {
@@ -675,17 +675,33 @@ void ExhaustNetwork::junctionN(JunctionEnd *ends, int count, Junction &jn) const
 
 // The junctions and the open end, from the pipes' current state.
 void ExhaustNetwork::applyNetworkBoundaries(double dt) {
-    junctionN(m_junctionEnds.data(), static_cast<int>(m_junctionEnds.size()), m_junction);
-    for (size_t q = 1; q < m_collector.size(); ++q) {
-        if (q == 1 && m_params.turbine != nullptr) applyTurbine(*m_collector[0], *m_collector[1], dt);
-        else junction2(*m_collector[q - 1], *m_collector[q], m_collectorJunctions[q]);
-    }
-    m_collector.back()->applyOpenEnd(
-        +1, m_params.atmosphericPressure, m_params.atmosphericTemperature, m_atmScalars);
+    for (int i = 0; i < boundaryCount(); ++i) applyBoundary(i, dt);
+    expandThroughTurbine(dt);
 }
 
-// Pipe, volute, wheel and wastegate, outlet, pipe
-void ExhaustNetwork::applyTurbine(Pipe1D &before, Pipe1D &behind, double dt) {
+int ExhaustNetwork::boundaryCount() const {
+    return static_cast<int>(m_collector.size()) + 1;
+}
+
+// Every one works on pipe ends of its own, so they can run at the same time
+void ExhaustNetwork::applyBoundary(int i, double dt) {
+    if (i == 0) {
+        junctionN(m_junctionEnds.data(), static_cast<int>(m_junctionEnds.size()), m_junction);
+    }
+    else if (i == static_cast<int>(m_collector.size())) {
+        m_collector.back()->applyOpenEnd(
+            +1, m_params.atmosphericPressure, m_params.atmosphericTemperature, m_atmScalars);
+    }
+    else if (i == 1 && m_params.turbine != nullptr) {
+        fillTurbineVolumes(*m_collector[0], *m_collector[1], dt);
+    }
+    else {
+        junction2(*m_collector[i - 1], *m_collector[i], m_collectorJunctions[i]);
+    }
+}
+
+// Pipe to volute, turbine outlet to pipe
+void ExhaustNetwork::fillTurbineVolumes(Pipe1D &before, Pipe1D &behind, double dt) {
     const auto open = [&](Pipe1D &pipe, int side, GasSystem &volume) {
         const GasSystem::Mix mix = volume.mix();
         const double scalars[Pipe1D::ScalarCount] = { mix.p_fuel, mix.p_o2 };
@@ -698,6 +714,11 @@ void ExhaustNetwork::applyTurbine(Pipe1D &before, Pipe1D &behind, double dt) {
     };
     open(before, +1, m_volute);
     open(behind, -1, m_turbineOutlet);
+}
+
+// Wheel and wastegate. Exhaust systems can share a turbocharger: one at a time.
+void ExhaustNetwork::expandThroughTurbine(double dt) {
+    if (m_params.turbine == nullptr) return;
 
     const bool forward = m_volute.pressure() > m_turbineOutlet.pressure();
     GasSystem &from = forward ? m_volute : m_turbineOutlet;
@@ -733,6 +754,8 @@ double ExhaustNetwork::cflStep() const {
 void ExhaustNetwork::syncPipes() {
     if (!(m_pending > 0)) return;
     prepareSync();
+    for (int i = 0; i < boundaryCount(); ++i) applyBoundary(i, m_pending);
+    finishBoundaries();
     for (int i = 0; i < pipeCount(); ++i) advancePipe(i);
     finishSync();
 }
@@ -746,8 +769,6 @@ void ExhaustNetwork::prepareSync() {
         }
         prim.pipe.setEndFlux(-1, F);
     }
-    applyNetworkBoundaries(m_pending);
-    m_stepDisplaced += displacedFlow(*m_collector.back()) * m_pending;
 }
 
 void ExhaustNetwork::advancePipe(int i) {
@@ -755,6 +776,10 @@ void ExhaustNetwork::advancePipe(int i) {
     (i < primaries ? m_primaries[i].pipe : *m_collector[i - primaries]).advance(m_pending);
 }
 
+void ExhaustNetwork::finishBoundaries() {
+    expandThroughTurbine(m_pending);
+    m_stepDisplaced += displacedFlow(*m_collector.back()) * m_pending;
+}
 void ExhaustNetwork::finishSync() {
     m_stepOutflow += m_collector.back()->endMassFlow(+1) * m_pending;
     ++m_stepSubSteps;

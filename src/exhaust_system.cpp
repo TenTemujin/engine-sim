@@ -180,7 +180,7 @@ void ExhaustSystem::buildNetwork() {
 
     if (m_charger != nullptr && m_charger->getParameters().type == Charger::Type::Turbo) {
         np.turbine = m_charger;
-        pipe(0.12, collectorDiameter);
+        pipe(0.15, collectorDiameter);
     }
 
     // Down pipe, resonator, middle pipe, muffler and a tail

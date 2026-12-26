@@ -52,7 +52,7 @@ void Pipe1D::initialize(const Parameters &params) {
     double L = 0.0;
     for (const Section &s : params.sections) L += s.length;
 
-    int n = static_cast<int>(std::lround(L / params.cellSize));
+    int n = static_cast<int>(L / params.cellSize + 0.2);   // rather longer ones: the shortest sets the time step
     n = std::max(n, params.minCells);
     n = std::min(n, std::max(params.maxCells, params.minCells));
     m_n = n;

@@ -43,6 +43,8 @@ class IntakeNetwork : public ExhaustNetwork {
     protected:
         virtual void advanceLockStep(double dt) override;
         virtual void prepareSync() override;
+        virtual int boundaryCount() const override { return 0; }    // solved with the pipes
+        virtual void finishBoundaries() override {}
         virtual void advancePipe(int i) override;
         virtual int pipeCount() const override { return primaryCount(); }     // has no collector
         virtual void finishSync() override;

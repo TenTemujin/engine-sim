@@ -15,6 +15,7 @@ void NetworkStepper::build(
     m_behind.assign(networks.size(), 0);
     m_shares.assign(workerCount + 1, Share());
     m_sharedPorts.clear();
+    m_boundaries.clear();
 
     struct Group { int cylinder, load; std::vector<Part> pipes; };
     std::vector<Group> groups;
@@ -22,6 +23,7 @@ void NetworkStepper::build(
 
     for (int i = 0; i < (int)networks.size(); ++i) {
         const ExhaustNetwork &network = *networks[i];
+        for (int k = 0; k < network.boundaryCount(); ++k) m_boundaries.push_back({ i, k });
         for (int k = 0; k < network.pipeCount(); ++k) {
             const bool primary = k < network.primaryCount();
             const Pipe1D &pipe = primary
@@ -69,12 +71,28 @@ int NetworkStepper::subSteps(double dt) const {
     return std::min(static_cast<int>(std::ceil(1.05 * dt / cfl)), 100);
 }
 
-void NetworkStepper::prepare(double dt) {
+void NetworkStepper::prepare(StepWorkers &workers, double dt) {
+    bool behind = false;
     for (size_t i = 0; i < m_networks.size(); ++i) {
         ExhaustNetwork &network = *m_networks[i];
         m_behind[i] = network.m_pending > 0
             && (!(dt > 0) || network.m_pending + dt > network.cflStep());
-        if (m_behind[i]) network.prepareSync();
+        if (!m_behind[i]) continue;
+
+        network.prepareSync();
+        behind = true;
+    }
+
+    if (!behind) return;
+
+    workers.run(static_cast<int>(m_boundaries.size()), [&](int i) {
+        const Part &part = m_boundaries[i];
+        ExhaustNetwork &network = *m_networks[part.network];
+        if (m_behind[part.network]) network.applyBoundary(part.index, network.m_pending);
+    });
+
+    for (size_t i = 0; i < m_networks.size(); ++i) {
+        if (m_behind[i]) m_networks[i]->finishBoundaries();
     }
 }
 
@@ -108,7 +126,7 @@ void NetworkStepper::finish(double dt) {
 }
 
 void NetworkStepper::sync(StepWorkers &workers) {
-    prepare(0.0);
+    prepare(workers, 0.0);
     workers.run(shareCount(), [&](int i) { advanceShare(m_shares[i], 0.0); });
     finish(0.0);
 }
