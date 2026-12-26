@@ -15,7 +15,10 @@ LevelingFilter::~LevelingFilter() {
 }
 
 float LevelingFilter::f(float sample) {
-    m_peak = 0.999f * m_peak;
+    // Finds the gain that fits the loudest passage and then all but keeps it,
+    // the release takes about 20 s. A quick release flattens the difference
+    // between idle and full load.
+    m_peak = 0.999999f * m_peak;
     if (std::abs(sample) > m_peak) {
         m_peak = std::abs(sample);
     }
