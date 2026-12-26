@@ -477,7 +477,6 @@ void EngineSimApplication::loadEngine(
     createObjects(engine);
 
     m_viewParameters.Layer1 = engine->getMaxDepth();
-    engine->calculateDisplacement();
 
     m_simulator->setSimulationFrequency(engine->getSimulationFrequency());
 

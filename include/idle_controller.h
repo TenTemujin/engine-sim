@@ -19,7 +19,13 @@ class IdleController {
             const double alpha = dt / (0.15 + dt);
             const double change = alpha * (speed - m_speed);
             m_speed += change;
-            if (!throttleClosed || !(target > 0) || speed < 0.5 * target) return;
+            if (!throttleClosed || !(target > 0)) return;
+            if (speed < 0.5 * target) {
+                // Cranking: enough air for the first cycles to fire and run up
+                m_trimmedAir = 3 * std::fmax(m_air, m_expectedAir);
+                return;
+            }
+
 
             const double error = clamp((target - speed) / target, -0.5, 0.5);
             const bool settled = std::abs(change) < 0.5 * target * dt;

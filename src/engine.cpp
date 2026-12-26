@@ -393,6 +393,8 @@ Simulator *Engine::createSimulator(Vehicle *vehicle, Transmission *transmission)
     simulatorParams.systemType = Simulator::SystemType::NsvOptimized;
     simulator->initialize(simulatorParams);
 
+    // Injectors and idle control are sized for it
+    calculateDisplacement();
     simulator->loadSimulation(this, vehicle, transmission);
 
     // The valves and ports need a step of about 30 microseconds

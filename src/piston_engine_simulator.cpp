@@ -608,6 +608,8 @@ void PistonEngineSimulator::injectFuel(double dt) {
         // Close to stoichiometric at part load, enriched at full load
         const double load = clamp((m_injectors[i].load() - 0.55) / 0.15);
         in.lambda = std::fmax(intake->m_targetLambda, 0.98) * (1 - load) + intake->m_targetLambda * load;
+        // A cold port keeps some of the fuel while the starter turns the engine
+        if (idle > 0 && speed < 0.5 * idle) in.lambda = std::fmin(in.lambda, 0.8);
         // Burble: right after the lift some cylinders still get fuel. With the spark
         // far too late it burns on its way out and cracks in the exhaust.
         in.cut = (m_overrunCut && !(burble && m_burbleChance(m_burbleGenerator) < m_engine->getOverrunBurble()))
