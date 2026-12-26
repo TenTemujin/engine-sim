@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_COMBUSTION_CHAMBER_H
 #define ATG_ENGINE_SIM_COMBUSTION_CHAMBER_H
 
+#include <random>
 #include "scs.h"
 
 #include "piston.h"
@@ -28,19 +29,28 @@ class CombustionChamber : public atg_scs::ForceGenerator {
             double total_n = 0;
             double percentageLit = 0;
             double efficiency = 1.0;
-            double flameSpeed = 0.0;
+            double entrainedFraction = 0;   // mass share the flame front has passed
+            double burnedFraction = 0;      // mass share that has burned
+            double turbulence = 0;          // turbulence intensity at the spark
+            double lengthScale = 0;         // integral length of the turbulence
+            double residualFraction = 0;
 
             double lastVolume = 0.0;
             double travel_x = 0.0;
             double travel_y = 0.0;
             GasSystem::Mix globalMix;
+
+            // State at ignition, reference for the motored pressure
+            double referencePressure = 0.0;
+            double referenceVolume = 0.0;
+            double referenceTemperature = 0.0;
         };
 
         struct FrictionModelParams {
             double frictionCoeff = 0.06;
             double breakawayFriction = units::force(50, units::N);
             double breakawayFrictionVelocity = units::distance(0.1, units::m);
-            double viscousFrictionCoefficient = units::force(20, units::N);
+            double viscousFrictionCoefficient = 0.0;    // on top of the film friction
         };
 
     public:
@@ -59,6 +69,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double getVolume() const;
         double pistonSpeed() const;
         double calculateMeanPistonSpeed() const;
+        double calculateHeatTransferCoefficient() const;
         double calculateFiringPressure() const;
 
         bool isLit() const { return m_lit; }
@@ -69,6 +80,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         void flow(double dt);
 
         double lastEventAfr() const;
+        double lastEventLambda() const;
 
         double getLastIterationExhaustFlow() const { return m_exhaustFlow; }
 
@@ -83,6 +95,14 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         GasSystem m_intakeRunnerAndManifold;
         GasSystem m_exhaustRunnerAndPrimary;
         FlameEvent m_flameEvent;
+
+        // Energy in the modes the gas system doesn't have (it is an ideal gas
+        // with a fixed heat capacity): vibration and the vapour of the fuel
+        double m_hotGasEnergy = 0;
+        std::minstd_rand m_generator;
+        double m_flowBias = 0, m_fuelBias = 0, m_burnBias = 0;
+        std::uniform_real_distribution<double> m_cycleVariation{ -1.0, 1.0 };
+        double m_filmFriction = 0;
         bool m_lit;
 
         FrictionModelParams m_frictionModel;
@@ -92,10 +112,15 @@ class CombustionChamber : public atg_scs::ForceGenerator {
 
     protected:
         double calculateFrictionForce(double v) const;
+        double calculateFilmFriction() const;
+        void balanceHotGasEnergy();
+        void updateFlame(double dt);
         void updateCycleStates();
 
         double m_intakeFlowRate;
         double m_exhaustFlowRate;
+        double m_heatTransferCoefficient;
+        bool m_expanding;
 
         double m_manifoldToRunnerFlowRate;
         double m_primaryToCollectorFlowRate;
@@ -105,6 +130,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_lastTimestepTotalExhaustFlow;
         double m_lastTimestepTotalIntakeFlow;
         double m_exhaustFlow;
+        int m_exhaustPrimaryIndex;
 
         double m_crankcasePressure;
 

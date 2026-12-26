@@ -1,3 +1,4 @@
+#include "../include/impulse_solver.h"
 #include "../include/simulator.h"
 
 Simulator::Simulator() {
@@ -30,7 +31,7 @@ void Simulator::initialize(const Parameters &params) {
         atg_scs::OptimizedNsvRigidBodySystem *system =
             new atg_scs::OptimizedNsvRigidBodySystem;
         system->initialize(
-            new atg_scs::GaussSeidelSleSolver);
+            new ImpulseSolver);
         m_system = system;
     }
     else {
@@ -69,7 +70,8 @@ void Simulator::startFrame(double dt) {
 
     m_simulationStart = std::chrono::steady_clock::now();
     m_currentIteration = 0;
-    m_synthesizer.setInputSampleRate(m_simulationFrequency * m_simulationSpeed);
+    m_synthesizer.setInputSampleRate(
+        m_simulationFrequency * m_simulationSpeed * getSoundSamplesPerStep());
 
     const double timestep = getTimestep();
     m_steps = (int)std::round((dt * m_simulationSpeed) / timestep);
@@ -206,9 +208,21 @@ void Simulator::initializeSynthesizer() {
     synthParams.audioBufferSize = 44100;
     synthParams.audioSampleRate = 44100;
     synthParams.inputBufferSize = 44100;
-    synthParams.inputChannelCount = m_engine->getExhaustSystemCount();
-    synthParams.inputSampleRate = static_cast<float>(getSimulationFrequency());
+    synthParams.inputChannelCount = getSoundChannelCount();
+    synthParams.inputSampleRate = static_cast<float>(getSimulationFrequency() * getSoundSamplesPerStep());
     m_synthesizer.initialize(synthParams);
+}
+
+int Simulator::getSoundChannelCount() const {
+    return m_engine->getExhaustSystemCount();
+}
+
+Synthesizer::AudioParameters Simulator::getInitialAudioParameters() {
+    Synthesizer::AudioParameters params = m_synthesizer.getAudioParameters();
+    params.inputSampleNoise = static_cast<float>(m_engine->getInitialJitter());
+    params.airNoise = static_cast<float>(m_engine->getInitialNoise());
+    params.dF_F_mix = static_cast<float>(m_engine->getInitialHighFrequencyGain());
+    return params;
 }
 
 void Simulator::simulateStep_() {

@@ -1,18 +1,23 @@
 #include "../include/piston_engine_simulator.h"
 
+#include "../include/camshaft.h"
 #include "../include/constants.h"
 #include "../include/units.h"
+#include "../include/utilities.h"
 
 #include <cmath>
 #include <assert.h>
 #include <chrono>
 #include <set>
 
+int PistonEngineSimulator::s_maxWorkers = 64;
+
 PistonEngineSimulator::PistonEngineSimulator() {
     m_engine = nullptr;
     m_transmission = nullptr;
     m_vehicle = nullptr;
     m_delayFilters = nullptr;
+    m_exhaustSpeedOfSound = nullptr;
 
     m_crankConstraints = nullptr;
     m_cylinderWallConstraints = nullptr;
@@ -33,7 +38,7 @@ PistonEngineSimulator::~PistonEngineSimulator() {
     assert(m_crankshaftFrictionConstraints == nullptr);
     assert(m_exhaustFlowStagingBuffer == nullptr);
     assert(m_delayFilters == nullptr);
-    assert(m_antialiasingFilters == nullptr);
+    assert(m_exhaustSpeedOfSound == nullptr);
 }
 
 void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Transmission *transmission) {
@@ -55,6 +60,7 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
     m_crankshaftFrictionConstraints = new atg_scs::RotationFrictionConstraint[crankCount];
     m_crankshaftLinks = new atg_scs::ClutchConstraint[crankCount - 1];
     m_delayFilters = new DelayFilter[cylinderCount];
+    m_exhaustSpeedOfSound = new double[cylinderCount];
 
     const double ks = 5000;
     const double kd = 10;
@@ -157,7 +163,7 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
         m_linkConstraints[i * 2 + 1]
             .setLocalPosition2(journal_x, journal_y);
         m_linkConstraints[i * 2 + 1].m_ks = ks;
-        m_linkConstraints[i * 2 + 0].m_kd = kd;
+        m_linkConstraints[i * 2 + 1].m_kd = kd;
 
         piston->m_body.m = piston->getMass();
         piston->m_body.I = 1.0;
@@ -215,20 +221,107 @@ void PistonEngineSimulator::placeAndInitialize() {
             units::celcius(25.0)
         );
 
-        Piston *piston = m_engine->getChamber(i)->getPiston();
-        CylinderHead *head = m_engine->getChamber(i)->getCylinderHead();
-        ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
-        const double exhaustLength =
-            head->getHeaderPrimaryLength(piston->getCylinderIndex())
-            + exhaust->getLength();
-        const double speedOfSound = 343.0 * units::m / units::sec;
-        const double delay = exhaustLength / speedOfSound;
-        m_delayFilters[i].initialize(delay, 10000.0);
+        // The delay itself is updated every step from the exhaust temperature
+        m_exhaustSpeedOfSound[i] =
+            m_engine->getChamber(i)->m_exhaustRunnerAndPrimary.c();
+        m_delayFilters[i].initialize(0.0, getSimulationFrequency());
+    }
+
+    // An engine that stood still is full of air
+    const GasSystem::Mix air = { 0.0, 1 - units::AirOxygenFraction, units::AirOxygenFraction };
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        for (GasSystem *gas : { &chamber->m_system, &chamber->m_exhaustRunnerAndPrimary }) {
+            gas->reset(units::pressure(1.0, units::atm), units::celcius(25.0), air);
+        }
     }
 
     m_engine->getIgnitionModule()->reset();
 
-    m_exhaustFlowStagingBuffer = new double[m_engine->getExhaustSystemCount()];
+    // 1-D exhaust networks: every cylinder has registered its primary by now
+    const Fuel *fuel = m_engine->getFuel();
+    for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
+        m_engine->getExhaustSystem(i)->setFuel(
+            fuel->getEnergyDensity() * fuel->getMolecularMass(), fuel->getMolecularAfr());
+        m_engine->getExhaustSystem(i)->buildNetwork();
+    }
+
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        Intake *intake = m_engine->getIntake(i);
+        intake->m_airOnly = m_engine->hasFuelInjection() && !intake->isLumped();
+        intake->buildNetwork();
+    }
+
+    double throttleArea = 0;
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        throttleArea += m_engine->getIntake(i)->getThrottleArea();
+    }
+    m_idle.initialize(
+        m_engine->getDisplacement(), std::fmax(throttleArea, 1E-6), m_engine->getIdleSpeed());
+
+    m_separateCylinders = true;
+    std::vector<ExhaustNetwork *> networks;
+    for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
+        ExhaustSystem *exhaust = m_engine->getExhaustSystem(i);
+        if (exhaust->isLegacy()) m_separateCylinders = false;
+        else networks.push_back(exhaust->getNetwork());
+    }
+
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        Intake *intake = m_engine->getIntake(i);
+        if (intake->isLumped()) m_separateCylinders = false;
+        else networks.push_back(intake->getNetwork());
+    }
+
+    std::vector<NetworkStepper::CylinderPorts> ports;
+    for (int i = 0; i < cylinderCount; ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        ports.push_back({ &chamber->m_intakeRunnerAndManifold, &chamber->m_exhaustRunnerAndPrimary });
+    }
+
+    m_injectors.clear();
+    if (m_engine->hasFuelInjection() && m_separateCylinders) {
+        m_injectors.resize(cylinderCount);
+        for (int i = 0; i < cylinderCount; ++i) {
+            m_injectors[i].initialize(
+                m_engine->getDisplacement() / cylinderCount, m_engine->getRedline(),
+                m_engine->getFuel()->getMolecularAfr(), i % 2 == 0);
+        }
+
+        m_engine->getIgnitionModule()->m_limitWithFuel = true;
+    }
+    else {
+        for (int i = 0; i < m_engine->getIntakeCount(); ++i) m_engine->getIntake(i)->m_airOnly = false;
+    }
+
+    // About one thread per cylinder, a few more for collectors and ducts. Leaves
+    // processors to audio and graphics.
+    const int processors = static_cast<int>(std::thread::hardware_concurrency());
+    const int workerCount = std::min(s_maxWorkers,
+        std::max(0, std::min(processors / 2, cylinderCount + 3) - 1));
+    m_workers.start(workerCount);
+    m_stepper.build(networks, ports, workerCount);
+
+    m_exhaustFlowStagingBuffer = new double[getSoundChannelCount()];
+    const int exhaustCount = m_engine->getExhaustSystemCount();
+    m_pipeNoise.assign(exhaustCount + 1, FlowNoise());
+    m_valveNoise.assign(exhaustCount, FlowNoise());
+    m_absorption.assign(exhaustCount, MufflerAbsorption());
+    m_turbulence.assign(exhaustCount, PulseTurbulence());
+    for (int i = 0; i < exhaustCount; ++i) m_turbulence[i].seed(31 + i);
+    m_manifoldShell.assign(exhaustCount, ShellNoise());
+    m_mufflerShell.assign(exhaustCount, ShellNoise());
+    m_lastManifoldPressure.assign(exhaustCount, 0.0);
+    m_lastMufflerPressure.assign(exhaustCount, 0.0);
+    m_soundTime = 0;
+    for (int i = 0; i <= exhaustCount; ++i) m_pipeNoise[i].seed(2 * i + 1);
+    for (int i = 0; i < exhaustCount; ++i) m_valveNoise[i].seed(2 * i + 2);
+    m_valveNoiseDelay.assign(exhaustCount, DelayFilter());
+    for (DelayFilter &delay : m_valveNoiseDelay) delay.initialize(0.0, getSimulationFrequency());
+    m_lastSound.assign(getSoundChannelCount(), 0.0);
+    m_structureNoise.assign(cylinderCount, StructureNoise());
+    m_lastIntakeLift.assign(cylinderCount, 0.0);
+    for (int i = 0; i < cylinderCount; ++i) m_structureNoise[i].initialize(i);
 }
 
 void PistonEngineSimulator::placeCylinder(int i) {
@@ -280,29 +373,56 @@ void PistonEngineSimulator::placeCylinder(int i) {
     piston->m_body.theta = bank->getAngle() + constants::pi;
 }
 
+#include <immintrin.h>
+#include <algorithm>
+#include <thread>
+
 void PistonEngineSimulator::simulateStep_() {
+    // Traces of fuel that dilute away in the pipes end up as subnormal numbers,
+    // which slow the processor down many times over
+    _MM_SET_FLUSH_ZERO_MODE(_MM_FLUSH_ZERO_ON);
+    _MM_SET_DENORMALS_ZERO_MODE(_MM_DENORMALS_ZERO_ON);
+
     const double timestep = getTimestep();
     IgnitionModule *im = m_engine->getIgnitionModule();
+
+    if (m_engine->getIdleSpeed() > 0 && m_engine->getIntakeCount() > 0) {
+        m_idle.update(
+            std::abs(m_engine->getSpeed()), m_engine->getIdleSpeed(),
+            m_engine->getThrottle() > 0.999, m_overrunCut, timestep);
+        const double plate = std::acos(m_idle.opening()) / (constants::pi / 2);
+        for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+            m_engine->getIntake(i)->setIdleThrottlePlatePosition(plate);
+        }
+        im->m_idleTrim = m_idle.sparkTrim();
+    }
+
     im->update(timestep);
+
+    // Phasers go to their idle position at low speed
+    const double idleSpeed = std::fmax(m_engine->getIdleSpeed(), units::rpm(600));
+    const double idlePosition =
+        1 - clamp((std::abs(m_engine->getSpeed()) / idleSpeed - 1.5) / 1.5);
+    for (int i = 0; i < m_engine->getCylinderBankCount(); ++i) {
+        CylinderHead *head = m_engine->getHead(i);
+        head->getIntakeCamshaft()->updatePhase(idlePosition, timestep);
+        head->getExhaustCamshaft()->updatePhase(idlePosition, timestep);
+    }
+
+    injectFuel(timestep);
 
     const int cylinderCount = m_engine->getCylinderCount();
     for (int i = 0; i < cylinderCount; ++i) {
         if (im->getIgnitionEvent(i)) {
             m_engine->getChamber(i)->ignite();
         }
-
-        m_engine->getChamber(i)->update(timestep);
-    }
-
-    for (int i = 0; i < cylinderCount; ++i) {
-        m_engine->getChamber(i)->resetLastTimestepExhaustFlow();
-        m_engine->getChamber(i)->resetLastTimestepIntakeFlow();
     }
 
     const int exhaustSystemCount = m_engine->getExhaustSystemCount();
     const int intakeCount = m_engine->getIntakeCount();
     const double fluidTimestep = timestep / m_fluidSimulationSteps;
-    for (int i = 0; i < m_fluidSimulationSteps; ++i) {
+
+    const auto openVolumes = [&] {
         for (int j = 0; j < exhaustSystemCount; ++j) {
             m_engine->getExhaustSystem(j)->process(fluidTimestep);
         }
@@ -311,10 +431,50 @@ void PistonEngineSimulator::simulateStep_() {
             m_engine->getIntake(j)->process(fluidTimestep);
             m_engine->getIntake(j)->m_flowRate += m_engine->getIntake(j)->m_flow;
         }
+    };
 
-        for (int j = 0; j < cylinderCount; ++j) {
-            m_engine->getChamber(j)->flow(fluidTimestep);
+    const auto startCylinder = [&](int j) {
+        CombustionChamber *chamber = m_engine->getChamber(j);
+        chamber->update(timestep);
+        chamber->resetLastTimestepExhaustFlow();
+        chamber->resetLastTimestepIntakeFlow();
+    };
+    const auto flow = [&](int j) { m_engine->getChamber(j)->flow(fluidTimestep); };
+
+    openVolumes();
+    m_stepper.forCylinders(m_workers, [&](int j) {
+        startCylinder(j);
+        if (m_separateCylinders) flow(j);
+    });
+
+    // The ports and pipes advance after every fluid sub-step, once the
+    // cylinders have flowed into their ports. The flow of the next sub-step
+    // follows on the same worker when no lumped volume ties cylinders together.
+    for (int i = 0; i < m_fluidSimulationSteps; ++i) {
+        const bool last = i == m_fluidSimulationSteps - 1;
+        if (!m_separateCylinders) {
+            for (int j = 0; j < cylinderCount; ++j) flow(j);
         }
+
+        m_stepper.advance(m_workers, fluidTimestep, [&](int j) {
+            if (m_separateCylinders && !last) flow(j);
+        });
+
+        if (!last) openVolumes();
+    }
+
+    m_stepper.sync(m_workers);
+
+    // and once per simulation step: close the step (outlet flow over the step, the sound source; outlet state)
+    for (int j = 0; j < exhaustSystemCount; ++j) {
+        ExhaustSystem *exhaust = m_engine->getExhaustSystem(j);
+        if (!exhaust->isLegacy()) {
+            exhaust->finishNetworkStep(timestep);
+        }
+    }
+
+    for (int j = 0; j < intakeCount; ++j) {
+        m_engine->getIntake(j)->finishNetworkStep();
     }
 
     im->resetIgnitionEvents();
@@ -330,6 +490,7 @@ double PistonEngineSimulator::getTotalExhaustFlow() const {
 }
 
 void PistonEngineSimulator::endFrame() {
+    m_workers.rest();
     Simulator::endFrame();
 
     if (m_engine == nullptr) {
@@ -344,6 +505,7 @@ void PistonEngineSimulator::endFrame() {
 }
 
 void PistonEngineSimulator::destroy() {
+    m_workers.stop();
     if (m_system != nullptr) m_system->reset();
 
     if (m_crankConstraints != nullptr) delete[] m_crankConstraints;
@@ -353,6 +515,8 @@ void PistonEngineSimulator::destroy() {
     if (m_exhaustFlowStagingBuffer != nullptr) delete[] m_exhaustFlowStagingBuffer;
     if (m_system != nullptr) delete m_system;
     if (m_delayFilters != nullptr) delete[] m_delayFilters;
+    if (m_exhaustSpeedOfSound != nullptr) delete[] m_exhaustSpeedOfSound;
+    if (m_crankshaftLinks != nullptr) delete[] m_crankshaftLinks;
 
     m_crankConstraints = nullptr;
     m_cylinderWallConstraints = nullptr;
@@ -365,20 +529,114 @@ void PistonEngineSimulator::destroy() {
     m_transmission = nullptr;
     m_engine = nullptr;
     m_delayFilters = nullptr;
+    m_exhaustSpeedOfSound = nullptr;
+    m_crankshaftLinks = nullptr;
+}
+
+int PistonEngineSimulator::getSoundChannelCount() const {
+    return m_engine->getExhaustSystemCount() + 2;
+}
+
+Synthesizer::AudioParameters PistonEngineSimulator::getInitialAudioParameters() {
+    Synthesizer::AudioParameters params = Simulator::getInitialAudioParameters();
+    for (int i = 0; i < m_engine->getExhaustSystemCount(); ++i) {
+        if (m_engine->getExhaustSystem(i)->isLegacy()) return params;
+    }
+
+    // The scripts use these to roughen up the lumped exhaust. The 1-D exhaust
+    // brings its own noise, and the derivative would strip the low end.
+    params.inputSampleNoise = 0;
+    params.airNoise = 0;
+    params.dF_F_mix = 0;
+    // The muffler is part of the pipes: a recorded response would stamp the same
+    // timbre on every engine
+    params.convolution = 0;
+    params.room = m_microphone.room;
+    return params;
+}
+
+void PistonEngineSimulator::setMicrophone(const std::string &position) {
+    // Levels follow from the distance to each source, 1 is a distance of 1 m
+    if (position == "exhaust") m_microphone = { 2.0, 0.08, 900.0, 0.02, 0.2, 0.15f };
+    else if (position == "intake") m_microphone = { 0.1, 2.0, 7000.0, 2.0, 1.5, 0.15f };
+    else if (position == "engine") m_microphone = { 0.2, 1.0, 4000.0, 1.0, 3.0, 0.2f };
+    else m_microphone = Microphone();
+}
+
+void PistonEngineSimulator::injectFuel(double dt) {
+    if (m_injectors.empty()) return;
+
+    // Coming down from speed with a closed throttle needs no fuel
+    const double speed = std::abs(m_engine->getSpeed()), idle = m_engine->getIdleSpeed();
+    IgnitionModule *ignition = m_engine->getIgnitionModule();
+    const bool closed = m_engine->getThrottle() > 0.999;
+    const double cutAbove = std::fmax(2.4 * idle, units::rpm(1800));
+    const double resumeBelow = std::fmax(1.8 * idle, units::rpm(1300));
+    m_overrun = (closed && idle > 0) ? m_overrun + dt : 0.0;
+    if (m_overrun > 0.3 && speed > cutAbove) m_overrunCut = true;
+    // The fuel takes a few cycles to come back, a free engine that drops fast
+    // needs it earlier than a car that rolls out in gear
+    constexpr double lookAhead = 0.4;     // s
+    const double change = dt / (0.05 + dt) * (speed - m_smoothSpeed);
+    m_smoothSpeed += change;
+    if (m_overrun == 0 || speed + lookAhead * std::fmin(change / dt, 0.0) < resumeBelow) {
+        m_overrunCut = false;
+        if (m_overrun > 0) m_overrun = 0;
+    }
+
+    const double limit = ignition->getRevLimit();
+    const IgnitionModule::Limiter limiter = ignition->getLimiter();
+    const bool softLimiter = limiter == IgnitionModule::Limiter::SoftFuel;
+    const bool limiterCut = (softLimiter && speed > 1.01 * limit)
+        || (limiter == IgnitionModule::Limiter::HardFuel && ignition->isLimiting());
+    constexpr double burbleTime = 2.0, burbleRetard = units::angle(38.0, units::deg);
+    const bool burble = m_overrunCut && m_overrun < burbleTime && m_engine->getOverrunBurble() > 0;
+    ignition->m_overrunTrim = burble ? -burbleRetard : 0.0;
+
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        const int cylinder = chamber->getPiston()->getCylinderIndex();
+        CylinderHead *head = chamber->getCylinderHead();
+        Intake *intake = head->getIntake(cylinder);
+
+        FuelInjector::Inputs in;
+        in.dt = dt;
+        in.valveLift = head->intakeValveLift(cylinder);
+        in.airFlow = chamber->getLastTimestepIntakeFlow();
+        in.manifoldPressure = intake->m_system.pressure();
+        in.throttle = 1 - m_engine->getThrottle();
+        // Close to stoichiometric at part load, enriched at full load
+        const double load = clamp((m_injectors[i].load() - 0.55) / 0.15);
+        in.lambda = std::fmax(intake->m_targetLambda, 0.98) * (1 - load) + intake->m_targetLambda * load;
+        // Burble: right after the lift some cylinders still get fuel. With the spark
+        // far too late it burns on its way out and cracks in the exhaust.
+        in.cut = (m_overrunCut && !(burble && m_burbleChance(m_burbleGenerator) < m_engine->getOverrunBurble()))
+            || limiterCut;
+        in.cutEverySecond = softLimiter && speed > limit;
+
+        const double fuel = m_injectors[i].update(in);
+        if (fuel <= 0) continue;
+
+        GasSystem &port = chamber->m_intakeRunnerAndManifold;
+        const double energyPerMole = 0.5 * port.degreesOfFreedom() * constants::R * units::celcius(40.0);
+        port.gainN(fuel, energyPerMole, { 1.0, 0.0, 0.0 });
+        intake->m_totalFuelInjected += fuel;
+    }
 }
 
 void PistonEngineSimulator::writeToSynthesizer() {
     const int exhaustSystemCount = m_engine->getExhaustSystemCount();
-    for (int i = 0; i < exhaustSystemCount; ++i) {
+    for (int i = 0; i < getSoundChannelCount(); ++i) {
         m_exhaustFlowStagingBuffer[i] = 0;
     }
 
     const double attenuation = std::min(std::abs(filteredEngineSpeed()), 40.0) / 40.0;
     const double attenuation_3 = attenuation * attenuation * attenuation;
 
-    static double lastValveLift[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-
+    // Average over many cycles so that individual pulses don't modulate the pitch
+    constexpr double speedOfSoundTimeConstant = 0.25;
     const double timestep = getTimestep();
+    const double alpha = timestep / (speedOfSoundTimeConstant + timestep);
     const int cylinderCount = m_engine->getCylinderCount();
     for (int i = 0; i < cylinderCount; ++i) {
         Piston *piston = m_engine->getPiston(i);
@@ -386,6 +644,11 @@ void PistonEngineSimulator::writeToSynthesizer() {
         CylinderHead *head = m_engine->getHead(bank->getIndex());
         ExhaustSystem *exhaust = head->getExhaustSystem(piston->getCylinderIndex());
         CombustionChamber *chamber = m_engine->getChamber(i);
+
+        if (!exhaust->isLegacy()) {
+            // 1-D model: the sound comes from the open end, see below
+            continue;
+        }
 
         const double exhaustLength =
             head->getHeaderPrimaryLength(piston->getCylinderIndex())
@@ -397,7 +660,10 @@ void PistonEngineSimulator::writeToSynthesizer() {
                 + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(1.0, 0.0)
                 + 0.1 * chamber->m_exhaustRunnerAndPrimary.dynamicPressure(-1.0, 0.0));
 
-        lastValveLift[i] = head->exhaustValveLift(piston->getCylinderIndex());
+        m_exhaustSpeedOfSound[i] +=
+            alpha * (chamber->m_exhaustRunnerAndPrimary.c() - m_exhaustSpeedOfSound[i]);
+        m_delayFilters[i].setDelay(
+            exhaustLength / (std::fmax(m_exhaustSpeedOfSound[i], 100.0) * timestep));
 
         const double delayedExhaustPulse =
             m_delayFilters[i].fast_f(exhaustFlow);
@@ -409,5 +675,191 @@ void PistonEngineSimulator::writeToSynthesizer() {
             * (1 / (exhaustLength * exhaustLength));
     }
 
-    synthesizer().writeInput(m_exhaustFlowStagingBuffer);
+    // 1-D model: monopole source at the tailpipe exit.  The far-field
+    // pressure of an open pipe end is rho0 / (4 pi r) dQ/dt (Q = volume
+    // velocity); ExhaustNetwork::radiatedPressure() evaluates it at r = 1 m.
+    // SoundSourceGain brings it to the same order as the legacy per-cylinder
+    // signal (1600 Pa^-1 x runner gauge pressure x audio_volume / L^2) so the
+    // synthesizer's leveler, impulse responses and audio_volume keep working.
+    const int samples = getSoundSamplesPerStep();
+    const double sampleTime = timestep / samples;
+
+    // Noise of the gas that rushes through the exhaust valves, in W
+    std::vector<double> &valvePower = m_valvePower;
+    valvePower.assign(exhaustSystemCount, 0.0);
+    for (int i = 0; i < cylinderCount; ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        Piston *piston = chamber->getPiston();
+        CylinderHead *head = chamber->getCylinderHead();
+        const GasSystem &gas = chamber->m_system;
+        const double ratio = clamp(
+            chamber->m_exhaustRunnerAndPrimary.pressure() / std::fmax(gas.pressure(), 1.0), 0.0, 1.0);
+        const double velocity = std::fmin(
+            gas.c() * std::sqrt(5 * (1 - std::pow(ratio, 0.286))), 1.5 * gas.c());
+        const double massFlow =
+            std::fmax(chamber->getLastTimestepExhaustFlow(), 0.0) * units::AirMolecularMass / timestep;
+        valvePower[head->getExhaustSystem(piston->getCylinderIndex())->getIndex()] +=
+            FlowNoise::valvePower(massFlow, velocity);
+    }
+
+    // Pressure waves that ring the walls of manifolds and mufflers
+    m_manifoldPressure.assign(exhaustSystemCount, 0.0);
+    m_mufflerPressure.assign(exhaustSystemCount, 0.0);
+    for (int i = 0; i < cylinderCount; ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        Piston *piston = chamber->getPiston();
+        const int exhaust =
+            chamber->getCylinderHead()->getExhaustSystem(piston->getCylinderIndex())->getIndex();
+        m_manifoldPressure[exhaust] +=
+            chamber->m_exhaustRunnerAndPrimary.pressure() - units::pressure(1.0, units::atm);
+    }
+
+    if (m_soundTime != sampleTime) {
+        m_soundTime = sampleTime;
+        for (int i = 0; i < exhaustSystemCount; ++i) {
+            const ExhaustSystem *exhaust = m_engine->getExhaustSystem(i);
+            if (exhaust->isLegacy()) continue;
+            const ExhaustSystem::Parameters &p = exhaust->getParameters();
+            const double diameter = exhaust->getCollectorDiameter();
+            const double length = exhaust->getMufflerLength();
+            m_absorption[i].set(
+                length, diameter, exhaust->getMufflerDiameter(), p.mufflerPacking, sampleTime);
+            m_manifoldShell[i].set(
+                (p.primaryDiameter > 0) ? p.primaryDiameter : 0.7 * diameter,
+                std::fmax(p.primaryTubeLength, 0.1), p.manifoldThickness, p.manifoldMaterial, sampleTime);
+            m_mufflerShell[i].set(
+                (length > 0) ? exhaust->getMufflerDiameter() : diameter,
+                (length > 0) ? length : 1.0, p.wallThickness, p.material, sampleTime);
+        }
+    }
+
+    // Every intake pulse also comes through the wall of its runner, some cylinders
+    // are closer to the listener than others
+    double runnerPressure = 0;
+    for (int i = 0; i < cylinderCount; ++i) {
+        const double weight = 1 + 0.35 * std::cos(2.4 * i);
+        runnerPressure += weight * (
+            m_engine->getChamber(i)->m_intakeRunnerAndManifold.pressure() - units::pressure(1.0, units::atm));
+    }
+
+    double averageVolume = 0;
+    for (int i = 0; i < exhaustSystemCount; ++i) {
+        ExhaustSystem *exhaust = m_engine->getExhaustSystem(i);
+        if (exhaust->isLegacy()) {
+            m_pipeNoise[i].set(0.0, 1000.0, sampleTime);
+            m_valveNoise[i].set(0.0, 1000.0, sampleTime);
+            continue;
+        }
+
+        const ExhaustNetwork *network = exhaust->getNetwork();
+        const double volume = exhaust->getAudioVolume();
+        m_mufflerPressure[i] = network->collectorPressure();
+        m_exhaustFlowStagingBuffer[i] +=
+            attenuation_3 * volume * SoundSourceGain * exhaust->getOutletSoundSource();
+        averageVolume += volume / exhaustSystemCount;
+
+        const double area = network->outletArea(), U = network->outletVelocity();
+        const double diameter = std::sqrt(4 * area / constants::pi);
+        m_turbulence[i].set(U, diameter, sampleTime);
+        m_pipeNoise[i].set(
+            FlowNoise::pipePower(U, area),
+            clamp(0.5 * std::abs(U) / diameter, 300.0, 6000.0),
+            sampleTime);
+
+        // Only part of the noise of the valves gets past the bends
+        constexpr double transmission = 0.3;
+        m_valveNoiseDelay[i].setDelay(network->travelTime() / timestep);
+        m_valveNoise[i].set(
+            transmission * std::fmax(m_valveNoiseDelay[i].fast_f(valvePower[i]), 0.0),
+            4000.0, sampleTime);
+    }
+
+    // Intake and block at the same scale as the exhaust, all heard from 1 m
+    const double gain = attenuation_3 * averageVolume * SoundSourceGain;
+    double intakePower = 0;
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        Intake *intake = m_engine->getIntake(i);
+        m_exhaustFlowStagingBuffer[exhaustSystemCount] += gain * intake->getSoundSource();
+        if (!intake->isLumped()) {
+            intakePower += FlowNoise::pipePower(
+                intake->getNetwork()->ductVelocity(), intake->getNetwork()->ductArea());
+        }
+    }
+    m_pipeNoise[exhaustSystemCount].set(intakePower, 1500.0, sampleTime);
+
+    for (int i = 0; i < cylinderCount; ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        Piston *piston = chamber->getPiston();
+        CylinderHead *head = chamber->getCylinderHead();
+        const double bore = head->getCylinderBank()->getBore();
+        StructureNoise::Loads loads;
+        loads.gasForce = chamber->m_system.pressure() * constants::pi * bore * bore / 4;
+        loads.sideForce = m_cylinderWallConstraints[i].F_t[0][0];
+        loads.intakeLift = head->intakeValveLift(piston->getCylinderIndex());
+        loads.exhaustLift = head->exhaustValveLift(piston->getCylinderIndex());
+        loads.injectorOpens = !m_injectors.empty() && m_injectors[i].opened();
+        m_structureNoise[i].set(loads, samples, sampleTime);
+    }
+
+    m_rotatingNoise.set(
+        m_engine->getSpeed(), 2 * m_engine->getOutputCrankshaft()->getThrow(), sampleTime);
+
+    const Microphone &mic = m_microphone;
+    const double airboxLevel = mic.intake, airboxCutoff = mic.intakeCutoff;
+    const double airboxAlpha = 1 - std::exp(-2 * constants::pi * airboxCutoff * sampleTime);
+
+    // The pressure waves are as fine as the simulation step, the noise fills in
+    // the frequencies above
+    const int channelCount = getSoundChannelCount();
+    std::vector<double> &sound = m_sound;
+    sound.resize(channelCount);
+    // The wall is heavy: it holds back more the higher the frequency
+    constexpr double wallTransmission = 4E-4, wallCutoff = 1200.0;
+    const double wallAlpha = 1 - std::exp(-2 * constants::pi * wallCutoff * sampleTime);
+    const double meanAlpha = 1 - std::exp(-2 * constants::pi * 25.0 * sampleTime);
+    for (int k = 1; k <= samples; ++k) {
+        const double position = static_cast<double>(k) / samples;
+        for (int i = 0; i < channelCount; ++i) {
+            sound[i] = m_lastSound[i]
+                + (m_exhaustFlowStagingBuffer[i] - m_lastSound[i]) * position;
+        }
+
+        const double intake = sound[exhaustSystemCount]
+            + gain * m_pipeNoise[exhaustSystemCount].f(position);
+        m_airbox += airboxAlpha * (intake - m_airbox);
+        const double runners =
+            m_lastRunnerPressure + (runnerPressure - m_lastRunnerPressure) * position;
+        m_meanRunnerPressure += meanAlpha * (runners - m_meanRunnerPressure);
+        m_runnerSound += wallAlpha * (runners - m_meanRunnerPressure - m_runnerSound);
+        const double manifold = gain * wallTransmission * m_runnerSound;
+        sound[exhaustSystemCount] = airboxLevel * m_airbox + mic.runners * manifold;
+
+        for (int i = 0; i < exhaustSystemCount; ++i) {
+            const double v = m_engine->getExhaustSystem(i)->getAudioVolume() * SoundSourceGain * attenuation_3;
+            const double valve = v * m_valveNoise[i].f(position);
+            const double tail = v * m_pipeNoise[i].f(position);
+            sound[i] = m_absorption[i].f(m_turbulence[i].f(sound[i]) + valve);
+            sound[i] *= mic.exhaust;
+            sound[exhaustSystemCount] += mic.exhaust * tail;
+            const auto between = [&](double from, double to) { return from + (to - from) * position; };
+            const double man = gain * m_manifoldShell[i].f(between(m_lastManifoldPressure[i], m_manifoldPressure[i]));
+            const double muf = gain * m_mufflerShell[i].f(between(m_lastMufflerPressure[i], m_mufflerPressure[i]));
+            sound[exhaustSystemCount + 1] += mic.engine * man + mic.exhaust * muf;
+        }
+
+        const double whir = gain * m_rotatingNoise.f();
+        sound[exhaustSystemCount + 1] += mic.engine * whir;
+        for (int i = 0; i < cylinderCount; ++i) {
+            const double knock = gain * m_structureNoise[i].f();
+            sound[exhaustSystemCount + 1] += mic.engine * knock;
+        }
+
+        synthesizer().writeInput(sound.data());
+    }
+
+    m_lastRunnerPressure = runnerPressure;
+    m_lastManifoldPressure = m_manifoldPressure;
+    m_lastMufflerPressure = m_mufflerPressure;
+
+    std::copy_n(m_exhaustFlowStagingBuffer, channelCount, m_lastSound.begin());
 }

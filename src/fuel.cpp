@@ -40,26 +40,47 @@ double Fuel::flameSpeed(
     double T,
     double P,
     double firingPressure,
-    double motoringPressure) const
+    double motoringPressure,
+    double residualFraction) const
 {
-    const double S_L = laminarBurningVelocity(molecularAfr, T, P);
-    const double p_adjustment = 1.0;
+    const double S_L = laminarBurningVelocity(molecularAfr, T, P, residualFraction);
+    if (S_L <= 0) return 0;
 
-    return m_turbulenceToFlameSpeedRatio->sampleTriangle((turbulence / S_L) * p_adjustment) * S_L;
+    // The ratio tables of the engine scripts are close to linear, which cancels
+    // the laminar velocity out of (table(u / S_L) * S_L) and makes the flame
+    // ignore mixture and dilution. They were tuned with S_L evaluated at an
+    // equivalence ratio of 0.8, so look them up there and apply Damkohler's
+    // scaling for intense turbulence, S_T ~ sqrt(S_L), on top.
+    const double S_L_ref = laminarBurningVelocity(m_molecularAfr / 0.8, T, P);
+    const double S_T_ref =
+        m_turbulenceToFlameSpeedRatio->sampleTriangle(turbulence / S_L_ref) * S_L_ref;
+
+    return S_T_ref * std::sqrt(S_L / S_L_ref);
 }
 
-double Fuel::laminarBurningVelocity(double molecularAfr, double T, double P) const {
-    // Assuming fuel is gasoline
+double Fuel::laminarBurningVelocity(
+    double molecularAfr,
+    double T,
+    double P,
+    double residualFraction) const
+{
+    // Gasoline correlation and residual gas correction from Heywood, "Internal
+    // Combustion Engine Fundamentals". Note that it is a function of the
+    // fuel/air equivalence ratio, i.e. rich mixtures are greater than 1.
     constexpr double er_m = 1.21;
     constexpr double B_m = units::distance(30.5, units::cm) / units::sec;
     constexpr double B_er = -units::distance(54.9, units::cm) / units::sec;
-    const double er = molecularAfr / m_molecularAfr;
+    const double er = m_molecularAfr / molecularAfr;
     const double alpha = 2.4 - 0.271 * std::pow(er, 3.51);
     const double beta = -0.357 + 0.14 * std::pow(er, 2.77);
 
     const double S_L_0 = B_m + B_er * (er - er_m) * (er - er_m);
+    const double dilution =
+        1 - 2.06 * std::pow(std::fmax(residualFraction, 0.0), 0.77);
+    if (S_L_0 <= 0 || dilution <= 0) return 0;
+
     const double T_ratio = T / units::kelvin(298);
     const double P_ratio = P / units::pressure(1.0, units::atm);
 
-    return S_L_0 * std::pow(T_ratio, alpha) * std::pow(P_ratio, beta);
+    return S_L_0 * std::pow(T_ratio, alpha) * std::pow(P_ratio, beta) * dilution;
 }

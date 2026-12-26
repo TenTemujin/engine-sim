@@ -28,6 +28,7 @@ void Camshaft::initialize(const Parameters &params) {
     m_crankshaft = params.crankshaft;
     m_lobeProfile = params.lobeProfile;
     m_advance = params.advance;
+    m_idleAdvance = m_phase = params.idleAdvance;
     m_baseRadius = params.baseRadius;
 }
 
@@ -36,6 +37,13 @@ void Camshaft::destroy() {
     m_lobeAngles = nullptr;
 
     m_lobes = 0;
+}
+
+void Camshaft::updatePhase(double idlePosition, double dt) {
+    // Oil pressure moves it at about 150 degrees of the crankshaft per second
+    constexpr double slewRate = units::angle(150.0, units::deg);
+    const double change = idlePosition * m_idleAdvance - m_phase;
+    m_phase += std::fmax(-slewRate * dt, std::fmin(slewRate * dt, change));
 }
 
 double Camshaft::valveLift(int lobe) const {
@@ -51,8 +59,10 @@ double Camshaft::sampleLobe(double theta) const {
 }
 
 double Camshaft::getAngle() const {
+    // The angle of the crankshaft goes down while it turns forwards
+    const double forwards = (m_crankshaft->m_body.v_theta > 0) ? 1.0 : -1.0;
     const double angle =
-        std::fmod((m_crankshaft->getAngle() + m_advance) * 0.5, 2 * constants::pi);
+        std::fmod((m_crankshaft->getAngle() + m_advance + forwards * m_phase) * 0.5, 2 * constants::pi);
     return (angle < 0)
         ?  angle + 2 * constants::pi
         :  angle;

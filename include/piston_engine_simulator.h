@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_PISTON_ENGINE_SIMULATOR_H
 #define ATG_ENGINE_SIM_PISTON_ENGINE_SIMULATOR_H
 
+#include "network_stepper.h"
 #include "simulator.h"
 
 #include "engine.h"
@@ -13,13 +14,27 @@
 #include "derivative_filter.h"
 #include "vehicle_drag_constraint.h"
 #include "delay_filter.h"
+#include "engine_noise.h"
+#include "fuel_injector.h"
+#include "idle_controller.h"
 
 #include "scs.h"
 
+#include <algorithm>
 #include <chrono>
+
+#include <string>
+#include <vector>
 
 class PistonEngineSimulator : public Simulator {
     public:
+        // Most threads an engine may add for its cylinders and pipes
+        static int s_maxWorkers;
+
+        // Gain applied to the 1-D model's radiated pressure (Pa at 1 m) before
+        // it enters the synthesizer; see writeToSynthesizer().
+        static constexpr double SoundSourceGain = 1.0e5;
+
         PistonEngineSimulator();
         virtual ~PistonEngineSimulator() override;
 
@@ -28,6 +43,20 @@ class PistonEngineSimulator : public Simulator {
         virtual double getTotalExhaustFlow() const;
         void endFrame();
         virtual void destroy() override;
+        virtual Synthesizer::AudioParameters getInitialAudioParameters() override;
+
+        // How loud every source is where the microphone stands. The default is
+        // outside the car next to the tailpipe, the intake breathes through its
+        // air box and the engine bay.
+        struct Microphone {
+            double exhaust = 1.0;
+            double intake = 0.35, intakeCutoff = 900.0;     // Hz
+            double runners = 0.05;      // intake runners through their walls
+            double engine = 1.0;
+            float room = 0.3f;
+        };
+        // "outside", "exhaust", "intake" (open air box) or "engine"
+        void setMicrophone(const std::string &position);
 
         void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = steps; }
         int getFluidSimulationSteps() const { return m_fluidSimulationSteps; }
@@ -46,9 +75,13 @@ class PistonEngineSimulator : public Simulator {
         
     protected:
         virtual void writeToSynthesizer() override;
+        // One channel per exhaust, then the intake, then the engine block
+        virtual int getSoundChannelCount() const override;
+        virtual int getSoundSamplesPerStep() const override { return std::max(m_fluidSimulationSteps, 1); }
 
     protected:
         DelayFilter *m_delayFilters;
+        double *m_exhaustSpeedOfSound;
 
         atg_scs::FixedPositionConstraint *m_crankConstraints;
         atg_scs::ClutchConstraint *m_crankshaftLinks;
@@ -67,7 +100,32 @@ class PistonEngineSimulator : public Simulator {
 
         double *m_exhaustFlowStagingBuffer;
 
+        std::vector<FlowNoise> m_pipeNoise, m_valveNoise;     // per exhaust, the intakes are last
+        std::vector<DelayFilter> m_valveNoiseDelay;
+        std::vector<double> m_valvePower, m_lastIntakeLift, m_sound, m_lastSound;
+        std::vector<StructureNoise> m_structureNoise;
+        RotatingNoise m_rotatingNoise;
+        std::vector<PulseTurbulence> m_turbulence;              // per exhaust
+        std::vector<MufflerAbsorption> m_absorption;            // per exhaust
+        std::vector<ShellNoise> m_manifoldShell, m_mufflerShell;
+        std::vector<double> m_manifoldPressure, m_mufflerPressure, m_lastManifoldPressure, m_lastMufflerPressure;
+        double m_soundTime = 0;                 // step that the filters above are set for
+        std::vector<FuelInjector> m_injectors;  // empty with a carburettor
+        double m_overrun = 0;                   // s with a closed throttle above idle
+        double m_smoothSpeed = 0;
+        double m_lastRunnerPressure = 0, m_meanRunnerPressure = 0, m_runnerSound = 0;
+        std::minstd_rand m_burbleGenerator{ 11 };
+        std::uniform_real_distribution<double> m_burbleChance{ 0.0, 1.0 };
+        bool m_overrunCut = false;
+        void injectFuel(double dt);
+        Microphone m_microphone;
+        double m_airbox = 0;                    // state of the air box filter
+        IdleController m_idle;
+
         int m_fluidSimulationSteps;
+        StepWorkers m_workers;
+        NetworkStepper m_stepper;
+        bool m_separateCylinders = false;   // no lumped volume is shared between cylinders
 };
 
 #endif /* ATG_ENGINE_SIM_PISTON_ENGINE_SIMULATOR_H */

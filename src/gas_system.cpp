@@ -349,6 +349,14 @@ void GasSystem::dissipateVelocity(double dt, double timeConstant) {
     m_state.E_k += dE_k;
 }
 
+double GasSystem::flowWork(double fraction) const {
+    // Gas that leaves an open volume carries enthalpy, not only its internal
+    // energy: the gas behind it does p*V work to push it out. What stays
+    // expands isentropically, so its energy scales with (1 - fraction)^gamma.
+    const double remaining = 1 - fraction;
+    return kineticEnergy() * (remaining - std::pow(remaining, heatCapacityRatio()));
+}
+
 double GasSystem::flow(const FlowParameters &params) {
     GasSystem *source = nullptr, *sink = nullptr;
     double sourcePressure = 0, sinkPressure = 0;
@@ -396,8 +404,14 @@ double GasSystem::flow(const FlowParameters &params) {
         source->m_chokedFlowLimit,
         source->m_chokedFlowFactorCached);
 
-    const double maxFlow = source->pressureEquilibriumMaxFlow(sink);
-    flow = clamp(flow, 0.0, 0.9 * source->n());
+    // No more than what evens out the pressures. A small volume behind a wide
+    // open valve would overshoot, flow back in the next step and heat up
+    // without end. Each mole changes the pressure by gamma R T / V.
+    const double stiffness =
+        source->heatCapacityRatio() * constants::R * source->temperature()
+        * (1 / source->volume() + 1 / sink->volume());
+    const double maxFlow = (sourcePressure - sinkPressure) / stiffness;
+    flow = clamp(flow, 0.0, std::fmin(maxFlow, 0.9 * source->n()));
 
     const double fraction = flow / source->n();
     const double fractionVolume = fraction * source->volume();
@@ -414,8 +428,11 @@ double GasSystem::flow(const FlowParameters &params) {
         const double s0 = source->totalEnergy() + sink->totalEnergy();
 
         const double E_k_per_mol = source->kineticEnergyPerMol();
+        const double work = source->flowWork(fraction);
         sink->gainN(flow, E_k_per_mol, source->mix());
         source->loseN(flow, E_k_per_mol);
+        sink->changeEnergy(work);
+        source->changeEnergy(-work);
 
         const double s1 = source->totalEnergy() + sink->totalEnergy();
 

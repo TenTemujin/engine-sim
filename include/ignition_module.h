@@ -7,14 +7,31 @@
 #include "function.h"
 #include "units.h"
 
+#include <random>
+#include <string>
+
 class IgnitionModule : public Part {
     public:
+        // What happens above the rev limit
+        enum class Limiter {
+            SoftFuel,       // every other cylinder without fuel, all of them only 1 % higher
+            HardFuel,       // no fuel at all for the limiter duration
+            HardSpark,      // no spark for the limiter duration, the mixture burns in the exhaust
+            RollingSpark,   // a share of the sparks, more with speed, going around the cylinders
+            Retard          // late spark first, then the same as RollingSpark
+        };
+
+        // Throws std::invalid_argument for an unknown name
+        static Limiter limiterFromName(const std::string &name);
+
         struct Parameters {
             int cylinderCount;
             Crankshaft *crankshaft;
             Function *timingCurve;
             double revLimit = units::rpm(6000.0);
             double limiterDuration = 0.5 * units::sec;
+            Limiter limiter = Limiter::SoftFuel;
+            double limiterRange = units::rpm(150.0);    // from the first to the last cut spark
         };
 
         struct SparkPlug {
@@ -38,11 +55,28 @@ class IgnitionModule : public Part {
         void resetIgnitionEvents();
 
         double getTimingAdvance();
+        double getRevLimit() const { return m_revLimit; }
+        Limiter getLimiter() const { return m_limiter; }
+        void setLimiter(Limiter limiter) { m_limiter = limiter; }
+        bool isLimiting() const { return m_revLimitTimer > 0; }     // of the hard types
 
         bool m_enabled;
+        double m_timingTrim = 0.0; // Added to the timing curve, positive is advance
+        // Somebody else cuts the fuel for the limiters that need it. Without that they
+        // all cut the spark.
+        bool m_limitWithFuel = false;
+        double m_overrunTrim = 0.0;    // The same, late spark for a burble
+        double m_idleTrim = 0.0;   // The same, set by the idle control
 
     protected:
         SparkPlug *getPlug(int i);
+        bool cutsSpark();       // asked once for every spark
+        bool progressive() const { return m_limiter == Limiter::RollingSpark || m_limiter == Limiter::Retard; }
+
+        Limiter m_limiter = Limiter::SoftFuel;
+        double m_limiterRange = units::rpm(150.0);
+        double m_limiterTrim = 0.0, m_cutShare = 0.0, m_cutSum = 0.0;
+        std::minstd_rand m_generator;
 
         Function *m_timingCurve;
         SparkPlug *m_plugs;

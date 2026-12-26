@@ -175,6 +175,7 @@ namespace units {
     }
 
     // Physical Constants
+    constexpr double AirOxygenFraction = 0.2095; // Molar
     constexpr double AirMolecularMass = units::mass(28.97, units::g) / units::mol;
 };
 

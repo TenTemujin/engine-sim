@@ -5,6 +5,16 @@
 #include "../include/units.h"
 
 #include <cmath>
+#include <stdexcept>
+
+IgnitionModule::Limiter IgnitionModule::limiterFromName(const std::string &name) {
+    if (name == "soft_fuel") return Limiter::SoftFuel;
+    if (name == "hard_fuel") return Limiter::HardFuel;
+    if (name == "hard_spark") return Limiter::HardSpark;
+    if (name == "rolling_spark") return Limiter::RollingSpark;
+    if (name == "retard") return Limiter::Retard;
+    throw std::invalid_argument("unknown rev limiter: " + name);
+}
 
 IgnitionModule::IgnitionModule() {
     m_plugs = nullptr;
@@ -36,6 +46,8 @@ void IgnitionModule::initialize(const Parameters &params) {
     m_timingCurve = params.timingCurve;
     m_revLimit = params.revLimit;
     m_limiterDuration = params.limiterDuration;
+    m_limiter = params.limiter;
+    m_limiterRange = params.limiterRange;
 }
 
 void IgnitionModule::setFiringOrder(int cylinderIndex, double angle) {
@@ -53,7 +65,13 @@ void IgnitionModule::reset() {
 void IgnitionModule::update(double dt) {
     const double cycleAngle = m_crankshaft->getCycleAngle();
 
-    if (m_enabled && m_revLimitTimer == 0) {
+    const double excess = (std::fabs(m_crankshaft->m_body.v_theta) - m_revLimit) / std::fmax(m_limiterRange, 1E-3);
+    m_cutShare = progressive() ? clamp(excess) : 0.0;
+    // The late spark comes in over the same range just below the limit
+    constexpr double lateSpark = units::angle(30.0, units::deg);
+    m_limiterTrim = (m_limiter == Limiter::Retard) ? -lateSpark * clamp(excess + 1) : 0.0;
+
+    if (m_enabled) {
         const double fourPi = 4 * constants::pi;
         const double advance = getTimingAdvance();
 
@@ -69,7 +87,7 @@ void IgnitionModule::update(double dt) {
                 }
 
                 if (adjustedAngle >= r0 && adjustedAngle < r1) {
-                    m_plugs[i].ignitionEvent = m_plugs[i].enabled;
+                    m_plugs[i].ignitionEvent = m_plugs[i].enabled && !cutsSpark();
                 }
             }
             else {
@@ -97,6 +115,18 @@ void IgnitionModule::update(double dt) {
     m_lastCrankshaftAngle = cycleAngle;
 }
 
+bool IgnitionModule::cutsSpark() {
+    const bool fuelLimiter = m_limiter == Limiter::SoftFuel || m_limiter == Limiter::HardFuel;
+    if (fuelLimiter && m_limitWithFuel) return false;
+    if (!progressive()) return m_revLimitTimer > 0;
+
+    // Spread evenly over the firing order, not strictly periodic
+    m_cutSum += m_cutShare * std::uniform_real_distribution<double>(0.6, 1.4)(m_generator);
+    if (m_cutShare < 1 && m_cutSum < 1) return false;
+    m_cutSum = std::fmax(m_cutSum - 1, 0.0);
+    return true;
+}
+
 bool IgnitionModule::getIgnitionEvent(int index) const {
     return m_plugs[index].ignitionEvent;
 }
@@ -108,7 +138,7 @@ void IgnitionModule::resetIgnitionEvents() {
 }
 
 double IgnitionModule::getTimingAdvance() {
-    return m_timingCurve->sampleTriangle(-m_crankshaft->m_body.v_theta);
+    return m_timingCurve->sampleTriangle(-m_crankshaft->m_body.v_theta) + m_timingTrim + m_idleTrim + m_overrunTrim + m_limiterTrim;
 }
 
 IgnitionModule::SparkPlug *IgnitionModule::getPlug(int i) {

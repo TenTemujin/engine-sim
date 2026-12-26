@@ -1,4 +1,4 @@
-#include "..\include\engine.h"
+#include "../include/engine.h"
 #include "../include/engine.h"
 
 #include "../include/constants.h"
@@ -6,6 +6,7 @@
 #include "../include/fuel.h"
 #include "../include/piston_engine_simulator.h"
 
+#include <algorithm>
 #include <cmath>
 #include <assert.h>
 
@@ -64,6 +65,9 @@ void Engine::initialize(const Parameters &params) {
     m_dynoMinSpeed = params.dynoMinSpeed;
     m_dynoMaxSpeed = params.dynoMaxSpeed;
     m_dynoHoldStep = params.dynoHoldStep;
+    m_idleSpeed = params.idleSpeed;
+    m_overrunBurble = params.overrunBurble;
+    m_fuelInjection = params.fuelInjection;
     m_redline = params.redline;
     m_name = params.name;
     m_throttle = params.throttle;
@@ -390,7 +394,11 @@ Simulator *Engine::createSimulator(Vehicle *vehicle, Transmission *transmission)
     simulator->initialize(simulatorParams);
 
     simulator->loadSimulation(this, vehicle, transmission);
-    simulator->setFluidSimulationSteps(8);
+
+    // The valves and ports need a step of about 30 microseconds
+    constexpr double fluidFrequency = 32000;
+    simulator->setFluidSimulationSteps(std::max(
+        1, static_cast<int>(std::lround(fluidFrequency / getSimulationFrequency()))));
 
     return static_cast<Simulator *>(simulator);
 }
