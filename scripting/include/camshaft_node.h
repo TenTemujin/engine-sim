@@ -41,6 +41,7 @@ namespace es_script {
 
     protected:
         virtual void registerInputs() {
+            addInput("idle_advance", &m_parameters.idleAdvance);
             addInput("advance", &m_parameters.advance);
             addInput("base_radius", &m_parameters.baseRadius);
             addInput("lobe_profile", &m_lobeProfile);

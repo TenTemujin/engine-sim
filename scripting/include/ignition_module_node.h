@@ -9,6 +9,8 @@
 #include "engine_sim.h"
 
 #include <map>
+#include <stdexcept>
+#include <string>
 
 namespace es_script {
 
@@ -31,6 +33,8 @@ namespace es_script {
             params.timingCurve = m_timingCurve->generate(context);
             params.cylinderCount = engine->getCylinderCount();
             params.limiterDuration = m_limiterDuration;
+            params.limiter = m_parsedLimiter;
+            params.limiterRange = m_limiterRange;
             engine->getIgnitionModule()->initialize(params);
 
             for (const Post &post : m_posts) {
@@ -56,6 +60,8 @@ namespace es_script {
             addInput("timing_curve", &m_timingCurve);
             addInput("rev_limit", &m_revLimit);
             addInput("limiter_duration", &m_limiterDuration);
+            addInput("limiter", &m_limiter);
+            addInput("limiter_range", &m_limiterRange);
 
             ObjectReferenceNode<IgnitionModuleNode>::registerInputs();
         }
@@ -65,11 +71,21 @@ namespace es_script {
 
             // Read inputs
             readAllInputs();
+
+            try {
+                m_parsedLimiter = IgnitionModule::limiterFromName(m_limiter);
+            }
+            catch (const std::invalid_argument &e) {
+                throwError(e.what());
+            }
         }
 
         double m_revLimit = 0.0;
         FunctionNode *m_timingCurve = nullptr;
         double m_limiterDuration = 0.0;
+        std::string m_limiter;
+        double m_limiterRange = 0.0;
+        IgnitionModule::Limiter m_parsedLimiter = IgnitionModule::Limiter::SoftFuel;
         std::vector<Post> m_posts;
     };
 
