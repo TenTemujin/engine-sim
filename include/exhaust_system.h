@@ -6,6 +6,7 @@
 #include "gas_system.h"
 #include "impulse_response.h"
 #include "exhaust_network.h"
+#include "charger.h"
 
 #include <string>
 #include <vector>
@@ -78,6 +79,9 @@ class ExhaustSystem : public Part {
         // Per fluid sub-step, after the cylinders flowed into their ports: advance the pipes (each pipe
         // sub-step solves the port boundaries, which move gas between the ports and the primaries)
         void advanceNetwork(double dt);
+        // The turbine of a turbocharger sits behind the manifold, may be null
+        void setCharger(Charger *charger);
+        Charger *getCharger() const { return m_charger; }
         // Once per simulation step: close the step (outlet flow, sound source) and mirror the outlet state
         void finishNetworkStep(double dt);
         // Both at once, for an exhaust driven on its own (tests, tools)
@@ -127,6 +131,7 @@ class ExhaustSystem : public Part {
         bool m_legacy;
         Parameters m_parameters;
         ExhaustNetwork m_network;
+        Charger *m_charger = nullptr;
 };
 
 #endif /* ATG_ENGINE_SIM_EXHAUST_SYSTEM_H */

@@ -24,12 +24,24 @@
 
 #include <vector>
 
+// Something in the pipe that takes work out of the gas
+class ExhaustTurbine {
+    public:
+        virtual ~ExhaustTurbine() { /* void */ }
+        // Mass flow in kg/s from p0, T0 to p1, and the work taken from every kg
+        virtual double turbineFlow(
+            double p0, double T0, double p1, double dt, double *workPerMass) = 0;
+};
+
 class ExhaustNetwork {
     friend class NetworkStepper;
 
     public:
         struct Parameters {
             std::vector<Pipe1D::Section> collectorSections;  // from the junction to the open end
+            // Sits behind the first section. It has a volute and an outlet of some volume.
+            ExhaustTurbine *turbine = nullptr;
+            double turbineVolume = 0.6E-3;      // m^3, each of both
             double cellSize = 0.04;
             int maxCellsPerPipe = 200;
             double wallTemperature = 700.0;
@@ -147,12 +159,17 @@ class ExhaustNetwork {
         };
         void junctionN(JunctionEnd *ends, int count, Junction &j) const;
 
+        // In front of the turbine
+        double getVolutePressure() const { return m_volute.pressure(); }
+
     protected:
         void portBoundary(Primary &prim, double dts, bool held);
         void portFace(const Primary &prim, const GasSystem *port, double dts, double guess, double *flux,
                       double *facePressure) const;
         void applyPortFlux(GasSystem &port, const double *flux, double dt) const;
-        void applyNetworkBoundaries();
+        void applyNetworkBoundaries(double dt);
+        void applyTurbine(Pipe1D &before, Pipe1D &behind, double dt);
+        GasSystem m_volute, m_turbineOutlet;
         double cflStep() const;
         void syncPipes();
         // Parts of syncPipes(): the boundaries of all pipes, then every pipe by itself, then the accounts

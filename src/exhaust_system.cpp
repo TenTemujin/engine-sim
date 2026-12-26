@@ -178,6 +178,11 @@ void ExhaustSystem::buildNetwork() {
         np.collectorSections.push_back(s);
     };
 
+    if (m_charger != nullptr && m_charger->getParameters().type == Charger::Type::Turbo) {
+        np.turbine = m_charger;
+        pipe(0.12, collectorDiameter);
+    }
+
     // Down pipe, resonator, middle pipe, muffler and a tail
     const double mufflerLength = getMufflerLength();
     const double pipes = std::max(collectorLength - mufflerLength - p.resonatorLength, 0.3 * collectorLength);
@@ -209,6 +214,11 @@ void ExhaustSystem::buildNetwork() {
     }
 
     m_network.build(np);
+}
+
+void ExhaustSystem::setCharger(Charger *charger) {
+    if (charger != nullptr && m_charger == nullptr) charger->addExhaust();
+    m_charger = charger;
 }
 
 void ExhaustSystem::advanceNetwork(double dt) {

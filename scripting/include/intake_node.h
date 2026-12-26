@@ -4,6 +4,7 @@
 #include "object_reference_node.h"
 
 #include "engine_context.h"
+#include "charger_node.h"
 #include "function_node.h"
 
 #include "engine_sim.h"
@@ -22,6 +23,8 @@ namespace es_script {
             Intake *intake = context->getIntake(this);
             Intake::Parameters parameters = m_parameters;
             intake->initialize(parameters);
+
+            intake->setCharger(m_charger->generate(context));
 
             return intake;
         }
@@ -42,6 +45,8 @@ namespace es_script {
             addInput("duct_diameter", &m_parameters.DuctDiameter);
             addInput("pipe_cell_size", &m_parameters.PipeCellSize);
 
+            addInput("charger", &m_charger, InputTarget::Type::Object);
+
             ObjectReferenceNode<IntakeNode>::registerInputs();
         }
 
@@ -54,6 +59,7 @@ namespace es_script {
 
         double m_throttleGammaUnused = 0.0; // Deprecated; to be removed in a future release
         Intake::Parameters m_parameters;
+        ChargerNode *m_charger = nullptr;
     };
 
 } /* namespace es_script */

@@ -27,6 +27,7 @@ void Fuel::initialize(const Parameters &params) {
     m_density = params.density;
     m_turbulenceToFlameSpeedRatio = params.turbulenceToFlameSpeedRatio;
     m_molecularAfr = params.molecularAfr;
+    m_octane = params.octane;
     m_burningEfficiencyRandomness = params.burningEfficiencyRandomness;
     m_maxBurningEfficiency = params.maxBurningEfficiency;
     m_maxDilutionEffect = params.maxDilutionEffect;
@@ -83,4 +84,10 @@ double Fuel::laminarBurningVelocity(
     const double P_ratio = P / units::pressure(1.0, units::atm);
 
     return S_L_0 * std::pow(T_ratio, alpha) * std::pow(P_ratio, beta) * dilution;
+}
+
+double Fuel::autoignitionDelay(double T, double P) const {
+    const double pressure = std::fmax(P / units::pressure(1.0, units::atm), 0.1);
+    return 0.01768 * std::pow(m_octane / 100, 3.402) * std::pow(pressure, -1.7)
+        * std::exp(3800 / std::fmax(T, 250.0));
 }

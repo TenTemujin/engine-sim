@@ -6,6 +6,7 @@
 
 #include "gas_system.h"
 #include "intake_network.h"
+#include "charger.h"
 
 class Intake : public Part {
     public:
@@ -61,6 +62,9 @@ class Intake : public Part {
         void attachRunner(GasSystem *port, double length, double area);
         void setPipeCellSize(double size) { m_pipeCellSize = size; }     // before buildNetwork()
         void buildNetwork();
+        // Air from a charger instead of the open air, may be null
+        void setCharger(Charger *charger) { m_charger = charger; }
+        Charger *getCharger() const { return m_charger; }
         void finishNetworkStep();
         IntakeNetwork *getNetwork() { return &m_network; }
         double getSoundSource() const { return m_network.radiatedPressure(); }
@@ -95,6 +99,10 @@ class Intake : public Part {
         double m_ductDiameter = 0.0;
         double m_pipeCellSize = 0.0;
 
+        double outsidePressure() const;
+        double outsideTemperature() const;
+
+        Charger *m_charger = nullptr;
         IntakeNetwork m_network;
 
         GasSystem m_atmosphere;

@@ -95,7 +95,15 @@ void Engine::initialize(const Parameters &params) {
     }
 }
 
+Charger *Engine::addCharger(const Charger::Parameters &params) {
+    m_chargers.push_back(std::make_unique<Charger>());
+    m_chargers.back()->initialize(params);
+    m_chargers.back()->setCrankshaft(getOutputCrankshaft());
+    return m_chargers.back().get();
+}
+
 void Engine::destroy() {
+    m_chargers.clear();
     for (int i = 0; i < m_crankshaftCount; ++i) {
         m_crankshafts[i].destroy();
     }

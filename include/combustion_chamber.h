@@ -66,6 +66,12 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         Piston *getPiston() const { return m_piston; }
 
         double getFrictionForce() const;
+        // The end gas lit itself since the last call
+        bool popKnock() {
+            const bool knocked = m_knocked;
+            m_knocked = false;
+            return knocked;
+        }
         double getVolume() const;
         double pistonSpeed() const;
         double calculateMeanPistonSpeed() const;
@@ -103,6 +109,8 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_flowBias = 0, m_fuelBias = 0, m_burnBias = 0;
         std::uniform_real_distribution<double> m_cycleVariation{ -1.0, 1.0 };
         double m_filmFriction = 0;
+        double m_autoignition = 0;      // share of the delay that has gone by
+        bool m_knocked = false;
         bool m_lit;
 
         FrictionModelParams m_frictionModel;

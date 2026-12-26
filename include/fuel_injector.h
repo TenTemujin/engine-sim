@@ -27,13 +27,16 @@ class FuelInjector {
         };
 
         // displacement of the cylinder in m^3, redline in rad/s
-        void initialize(double displacement, double redline, double oxygenPerFuel, bool skipFirst) {
+        void initialize(
+            double displacement, double redline, double oxygenPerFuel, bool skipFirst,
+            double highestPressure = units::pressure(1.0, units::atm))
+        {
             m_skip = skipFirst;
             m_displacement = displacement;
             m_oxygenPerFuel = oxygenPerFuel;
             // Big enough for a full cylinder in 80% of a cycle at the redline
             const double cycle = 4 * constants::pi / std::fmax(redline, 1.0);
-            m_flow = fuelFor(1.2 * reference(units::pressure(1.0, units::atm)), 0.8) / (0.8 * cycle);
+            m_flow = fuelFor(1.2 * reference(highestPressure), 0.75) / (0.8 * cycle);
             m_fillings.fill(0.8);
             m_trims.fill(1.0);
             m_pressure = units::pressure(1.0, units::atm);

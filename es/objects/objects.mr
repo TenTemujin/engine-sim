@@ -22,6 +22,7 @@ public node cylinder_bank_channel => __engine_sim__cylinder_bank_channel { /* vo
 public node function_channel => __engine_sim__function_channel { /* void */ }
 public node cylinder_head_channel => __engine_sim__cylinder_head_channel { /* void */ }
 public node camshaft_channel => __engine_sim__camshaft_channel { /* void */ }
+public node charger_channel => __engine_sim__charger_channel { /* void */ }
 public node intake_channel => __engine_sim__intake_channel { /* void */ }
 public node exhaust_system_channel => __engine_sim__exhaust_system_channel { /* void */ }
 public node ignition_module_channel => __engine_sim__ignition_module_channel { /* void */ }
@@ -54,6 +55,8 @@ public node fuel => __engine_sim__fuel {
     input energy_density [float]: 44.0 * units.kJ / units.g;
     input density [float]: 0.755 * units.kg / units.L;
     input molecular_afr [float]: 25 / 2.0;
+    // RON, for knock
+    input octane [float]: 98.0;
     input turbulence_to_flame_speed_ratio [function]:
         turbulence_to_flame_speed_ratio_default();
     input max_burning_efficiency [float]: 0.97;
@@ -508,6 +511,53 @@ public node camshaft {
         );
 }
 
+// Forced induction. Give the same node to the `charger` of the intakes and, for a
+// turbocharger, to the `turbine` of the exhaust systems.
+public node charger => __engine_sim__charger {
+    // turbo, centrifugal or displacement (Roots, screw), none = breathes by itself
+    input type [string]: "none";
+    // equal ones side by side, all the sizes are of one
+    input count [float]: 1;
+    // Turbocharger and centrifugal supercharger: outlet of the wheel
+    input compressor_diameter [float]: 60.0 * units.mm;
+    // choked at the highest speed
+    input compressor_flow [float]: 0.35 * units.kg / units.sec;
+    input max_tip_speed [float]: 520.0 * units.m / units.sec;
+    // Turbocharger, 0 = 90% of the compressor
+    input turbine_diameter [float]: 0.0;
+    // narrowest effective area, a smaller one spools earlier
+    input turbine_area [float]: 6.0 * units.cm2;
+    input turbine_efficiency [float]: 0.72;
+    // 0 = estimated from the size
+    input inertia [float]: 0.0;
+    input wastegate_area [float]: 5.0 * units.cm2;
+    // Superchargers: turns of the wheel or rotor for one of the crankshaft
+    input ratio [float]: 2.0;
+    // for one turn of the rotor
+    input displacement [float]: 0.0;
+    // isentropic
+    input efficiency [float]: 0.65;
+    // share at 14000 rpm and a pressure ratio of 2
+    input leakage [float]: 0.06;
+    // pulses for one turn of the rotor
+    input lobes [float]: 8;
+    // above the air outside, held by wastegate or bypass
+    input boost [float]: 70.0 * units.kPa;
+    input intercooler_effectiveness [float]: 0.7;
+    input intercooler_pressure_drop [float]: 8.0 * units.kPa;
+    input charge_volume [float]: 8.0 * units.L;
+    input duct_diameter [float]: 55.0 * units.mm;
+    input duct_length [float]: 70.0 * units.cm;
+    // 0 = without
+    input blow_off_diameter [float]: 30.0 * units.mm;
+    input blow_off_to_atmosphere [bool]: false;
+    alias output __out [charger_channel];
+}
+
+public node no_charger {
+    alias output __out: charger();
+}
+
 // Intake
 public node intake_parameters {
     input plenum_volume: 2.0 * units.L;
@@ -525,6 +575,7 @@ public node intake_parameters {
     // 0 = fitted to intake_flow_rate
     input duct_diameter: 0.0;
     input pipe_cell_size: 5.0 * units.cm;
+    input charger: no_charger();
 }
 
 private node _intake => __engine_sim__intake {
@@ -541,6 +592,7 @@ private node _intake => __engine_sim__intake {
     input duct_length [float];
     input duct_diameter [float];
     input pipe_cell_size [float];
+    input charger [charger_channel];
     alias output __out [intake_channel];
 }
 
@@ -559,6 +611,7 @@ public node intake {
     input duct_length: parameters.duct_length;
     input duct_diameter: parameters.duct_diameter;
     input pipe_cell_size: parameters.pipe_cell_size;
+    input charger: parameters.charger;
     alias output __out [_intake]:
         _intake(
             plenum_volume: plenum_volume,
@@ -573,7 +626,8 @@ public node intake {
             velocity_decay: velocity_decay,
             duct_length: duct_length,
             duct_diameter: duct_diameter,
-            pipe_cell_size: pipe_cell_size
+            pipe_cell_size: pipe_cell_size,
+            charger: charger
         );
 }
 
@@ -632,6 +686,8 @@ public node exhaust_system_parameters {
     // same for the pipes and the muffler
     input material: "stainless_steel";
     input wall_thickness: 1.5 * units.mm;
+    // turbocharger behind the manifold
+    input turbine: no_charger();
 }
 
 private node _exhaust_system => __engine_sim__exhaust_system {
@@ -663,6 +719,7 @@ private node _exhaust_system => __engine_sim__exhaust_system {
     input manifold_thickness [float];
     input material [string];
     input wall_thickness [float];
+    input turbine [charger_channel];
     alias output __out [exhaust_system_channel];
 }
 
@@ -696,6 +753,7 @@ public node exhaust_system {
     input manifold_thickness: parameters.manifold_thickness;
     input material: parameters.material;
     input wall_thickness: parameters.wall_thickness;
+    input turbine: parameters.turbine;
     alias output __out [_exhaust_system]:
         _exhaust_system(
             length: length,
@@ -725,7 +783,8 @@ public node exhaust_system {
             manifold_material: manifold_material,
             manifold_thickness: manifold_thickness,
             material: material,
-            wall_thickness: wall_thickness
+            wall_thickness: wall_thickness,
+            turbine: turbine
         );
 }
 
@@ -738,6 +797,8 @@ public node ignition_module => __engine_sim__ignition_module {
     input limiter [string]: "soft_fuel";
     // rolling_spark, retard: speed from the first to the last cut spark
     input limiter_range [float]: 150 * units.rpm;
+    // later spark for every bar of boost
+    input boost_retard [float]: 9.0 * units.deg;
     alias output __out [ignition_module_channel];
 }
 

@@ -2,6 +2,7 @@
 #define ATG_ENGINE_SIM_ENGINE_SIM_H
 
 #include "../../include/engine.h"
+#include "../../include/charger.h"
 #include "../../include/crankshaft.h"
 #include "../../include/connecting_rod.h"
 #include "../../include/cylinder_bank.h"

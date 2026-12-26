@@ -179,6 +179,10 @@ void PistonEngineSimulator::loadSimulation(Engine *engine, Vehicle *vehicle, Tra
         m_system->addForceGenerator(m_engine->getChamber(i));
     }
 
+    for (int i = 0; i < m_engine->getChargerCount(); ++i) {
+        m_system->addForceGenerator(m_engine->getCharger(i));
+    }
+
     m_dyno.connectCrankshaft(m_engine->getOutputCrankshaft());
     m_system->addConstraint(&m_dyno);
 
@@ -282,10 +286,16 @@ void PistonEngineSimulator::placeAndInitialize() {
     m_injectors.clear();
     if (m_engine->hasFuelInjection() && m_separateCylinders) {
         m_injectors.resize(cylinderCount);
+        double boost = 0;
+        for (int i = 0; i < m_engine->getChargerCount(); ++i) {
+            boost = std::fmax(boost, m_engine->getCharger(i)->getParameters().boost);
+        }
+
         for (int i = 0; i < cylinderCount; ++i) {
             m_injectors[i].initialize(
                 m_engine->getDisplacement() / cylinderCount, m_engine->getRedline(),
-                m_engine->getFuel()->getMolecularAfr(), i % 2 == 0);
+                m_engine->getFuel()->getMolecularAfr(), i % 2 == 0,
+                units::pressure(1.0, units::atm) + 1.2 * boost);
         }
 
         m_engine->getIgnitionModule()->m_limitWithFuel = true;
@@ -397,6 +407,7 @@ void PistonEngineSimulator::simulateStep_() {
         im->m_idleTrim = m_idle.sparkTrim();
     }
 
+    updateBoost(timestep);
     im->update(timestep);
 
     // Phasers go to their idle position at low speed
@@ -477,7 +488,43 @@ void PistonEngineSimulator::simulateStep_() {
         m_engine->getIntake(j)->finishNetworkStep();
     }
 
+    stepChargers(timestep);
     im->resetIgnitionEvents();
+}
+
+void PistonEngineSimulator::updateBoost(double dt) {
+    double pressure = 0;
+    for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
+        pressure = std::fmax(pressure, m_engine->getIntake(i)->m_system.pressure());
+    }
+
+    const double boost = (m_engine->getChargerCount() > 0)
+        ? std::fmax(pressure - units::pressure(1.0, units::atm), 0.0) : 0.0;
+    m_boost += (boost - m_boost) * dt / (0.02 + dt);
+    IgnitionModule *ignition = m_engine->getIgnitionModule();
+    ignition->setBoost(m_boost);
+
+    // A knock sensor needs a control unit
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
+        if (m_engine->getChamber(i)->popKnock() && m_engine->hasFuelInjection()) ignition->knock();
+    }
+}
+
+void PistonEngineSimulator::stepChargers(double dt) {
+    for (int i = 0; i < m_engine->getChargerCount(); ++i) {
+        Charger *charger = m_engine->getCharger(i);
+        double inflow = 0, manifoldPressure = units::pressure(100.0, units::atm);
+        for (int j = 0; j < m_engine->getIntakeCount(); ++j) {
+            Intake *intake = m_engine->getIntake(j);
+            if (intake->getCharger() != charger) continue;
+            inflow += intake->isLumped()
+                ? intake->m_flow * m_fluidSimulationSteps * units::AirMolecularMass
+                : intake->getNetwork()->takeInflow();
+            manifoldPressure = std::fmin(manifoldPressure, intake->m_system.pressure());
+        }
+
+        charger->step(inflow, manifoldPressure, dt);
+    }
 }
 
 double PistonEngineSimulator::getTotalExhaustFlow() const {
@@ -557,9 +604,9 @@ Synthesizer::AudioParameters PistonEngineSimulator::getInitialAudioParameters() 
 
 void PistonEngineSimulator::setMicrophone(const std::string &position) {
     // Levels follow from the distance to each source, 1 is a distance of 1 m
-    if (position == "exhaust") m_microphone = { 2.0, 0.08, 900.0, 0.02, 0.2, 0.15f };
-    else if (position == "intake") m_microphone = { 0.1, 2.0, 7000.0, 2.0, 1.5, 0.15f };
-    else if (position == "engine") m_microphone = { 0.2, 1.0, 4000.0, 1.0, 3.0, 0.2f };
+    if (position == "exhaust") m_microphone = { 2.0, 0.08, 900.0, 0.02, 0.2, 0.15f, 0.1 };
+    else if (position == "intake") m_microphone = { 0.1, 2.0, 7000.0, 2.0, 1.5, 0.15f, 1.5 };
+    else if (position == "engine") m_microphone = { 0.2, 1.0, 4000.0, 1.0, 3.0, 0.2f, 1.5 };
     else m_microphone = Microphone();
 }
 
@@ -608,6 +655,8 @@ void PistonEngineSimulator::injectFuel(double dt) {
         // Close to stoichiometric at part load, enriched at full load
         const double load = clamp((m_injectors[i].load() - 0.55) / 0.15);
         in.lambda = std::fmax(intake->m_targetLambda, 0.98) * (1 - load) + intake->m_targetLambda * load;
+        // More of it against knock and for the turbine under boost
+        in.lambda -= 0.06 * clamp(m_boost / units::pressure(1.0, units::bar), 0.0, 1.5);
         // Burble: right after the lift some cylinders still get fuel. With the spark
         // far too late it burns on its way out and cracks in the exhaust.
         in.cut = (m_overrunCut && !(burble && m_burbleChance(m_burbleGenerator) < m_engine->getOverrunBurble()))
@@ -798,12 +847,33 @@ void PistonEngineSimulator::writeToSynthesizer() {
     double intakePower = 0;
     for (int i = 0; i < m_engine->getIntakeCount(); ++i) {
         Intake *intake = m_engine->getIntake(i);
+        // Behind a charger nothing of it is heard outside, see below
+        if (intake->getCharger() != nullptr) continue;
         m_exhaustFlowStagingBuffer[exhaustSystemCount] += gain * intake->getSoundSource();
         if (!intake->isLumped()) {
             intakePower += FlowNoise::pipePower(
                 intake->getNetwork()->ductVelocity(), intake->getNetwork()->ductArea());
         }
     }
+    double tone = 0, toneFrequency = 0, toneShape = 0, blowOffPower = 0, blowOffCutoff = 1000.0;
+    for (int i = 0; i < m_engine->getChargerCount(); ++i) {
+        const Charger *charger = m_engine->getCharger(i);
+        const Charger::Parameters &p = charger->getParameters();
+        m_exhaustFlowStagingBuffer[exhaustSystemCount] +=
+            gain * (charger->getInletSound() + charger->getBlowOffSound());
+        const double inletArea = p.count * constants::pi * p.compressorDiameter * p.compressorDiameter / 4;
+        intakePower += FlowNoise::pipePower(charger->getMassFlow() / (1.18 * inletArea), inletArea);
+
+        tone = std::fmax(tone, charger->getTonePressure());
+        toneFrequency = charger->getToneFrequency();
+        toneShape = (p.type == Charger::Type::Displacement) ? 0.5 : 0.1;
+        // Back into the inlet pipe it is only heard through the walls
+        const double open = p.blowOffToAtmosphere ? 1.0 : 0.02;
+        blowOffPower += open * FlowNoise::pipePower(charger->getBlowOffVelocity(), charger->getBlowOffArea());
+        blowOffCutoff = clamp(
+            0.2 * charger->getBlowOffVelocity() / std::fmax(p.blowOffDiameter, 0.01), 500.0, 4000.0);
+    }
+    m_blowOffNoise.set(blowOffPower, blowOffCutoff, sampleTime);
     m_pipeNoise[exhaustSystemCount].set(intakePower, 1500.0, sampleTime);
 
     for (int i = 0; i < cylinderCount; ++i) {
@@ -835,6 +905,7 @@ void PistonEngineSimulator::writeToSynthesizer() {
     // The wall is heavy: it holds back more the higher the frequency
     constexpr double wallTransmission = 4E-4, wallCutoff = 1200.0;
     const double wallAlpha = 1 - std::exp(-2 * constants::pi * wallCutoff * sampleTime);
+    constexpr double root2 = 1.41421356;
     const double meanAlpha = 1 - std::exp(-2 * constants::pi * 25.0 * sampleTime);
     for (int k = 1; k <= samples; ++k) {
         const double position = static_cast<double>(k) / samples;
@@ -852,6 +923,14 @@ void PistonEngineSimulator::writeToSynthesizer() {
         m_runnerSound += wallAlpha * (runners - m_meanRunnerPressure - m_runnerSound);
         const double manifold = gain * wallTransmission * m_runnerSound;
         sound[exhaustSystemCount] = airboxLevel * m_airbox + mic.runners * manifold;
+        if (m_engine->getChargerCount() > 0) {
+            m_tonePhase += 2 * constants::pi * toneFrequency * sampleTime;
+            if (m_tonePhase > 2 * constants::pi) m_tonePhase -= 2 * constants::pi;
+            const double whine = std::sin(m_tonePhase)
+                + toneShape * (std::sin(2 * m_tonePhase) + 0.5 * std::sin(3 * m_tonePhase));
+            sound[exhaustSystemCount] +=
+                gain * mic.charger * (root2 * tone * whine + m_blowOffNoise.f(position));
+        }
 
         for (int i = 0; i < exhaustSystemCount; ++i) {
             const double v = m_engine->getExhaustSystem(i)->getAudioVolume() * SoundSourceGain * attenuation_3;

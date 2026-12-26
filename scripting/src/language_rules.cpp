@@ -57,6 +57,8 @@ void es_script::LanguageRules::registerBuiltinNodeTypes() {
     registerBuiltinType<piranha::ChannelNode>(
         "__engine_sim__intake_channel", &es_script::ObjectChannel::IntakeChannel);
     registerBuiltinType<piranha::ChannelNode>(
+        "__engine_sim__charger_channel", &es_script::ObjectChannel::ChargerChannel);
+    registerBuiltinType<piranha::ChannelNode>(
         "__engine_sim__exhaust_system_channel", &es_script::ObjectChannel::ExhaustSystemChannel);
     registerBuiltinType<piranha::ChannelNode>(
         "__engine_sim__ignition_module_channel", &es_script::ObjectChannel::IgnitionModuleChannel);
@@ -160,6 +162,7 @@ void es_script::LanguageRules::registerBuiltinNodeTypes() {
     registerBuiltinType<CamshaftNode>("__engine_sim__camshaft");
     registerBuiltinType<ExhaustSystemNode>("__engine_sim__exhaust_system");
     registerBuiltinType<IntakeNode>("__engine_sim__intake");
+    registerBuiltinType<ChargerNode>("__engine_sim__charger");
     registerBuiltinType<IgnitionModuleNode>("__engine_sim__ignition_module");
     registerBuiltinType<IgnitionWireNode>("__engine_sim__ignition_wire");
     registerBuiltinType<FuelNode>("__engine_sim__fuel");

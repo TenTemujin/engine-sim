@@ -11,6 +11,7 @@ namespace es_script {
     class CylinderBankNode;
     class CrankshaftNode;
     class FunctionNode;
+    class ChargerNode;
     class ExhaustSystemNode;
     class IntakeNode;
     class RodJournalNode;
@@ -51,6 +52,12 @@ namespace es_script {
         void addConnectingRod(ConnectingRodNode *node, ConnectingRod *rod);
         ConnectingRod *getConnectingRod(ConnectingRodNode *node) const;
 
+        void addCharger(ChargerNode *node, Charger *charger) { m_chargers[node] = charger; }
+        Charger *getCharger(ChargerNode *node) const {
+            const auto it = m_chargers.find(node);
+            return (it != m_chargers.end()) ? it->second : nullptr;
+        }
+
         void setEngine(Engine *engine) { m_engine = engine; }
         Engine *getEngine() const { return m_engine; }
 
@@ -64,6 +71,7 @@ namespace es_script {
         std::map<ExhaustSystemNode *, ExhaustSystem *> m_exhaustSystems;
         std::map<IntakeNode *, Intake *> m_intakes;
         std::map<FunctionNode *, Function *> m_functions;
+        std::map<ChargerNode *, Charger *> m_chargers;
         std::map<ImpulseResponseNode *, ImpulseResponse *> m_impulseResponses;
         std::map<RodJournalNode *, int> m_rodJournals;
         std::map<CrankshaftNode *, Crankshaft *> m_crankshafts;

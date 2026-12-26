@@ -238,6 +238,7 @@ void CombustionChamber::ignite() {
             0.2 * getVolume() / m_cylinderCrossSectionSurfaceArea;
         m_flameEvent.residualFraction = residualFraction;
         m_flameEvent.entrainedFraction = 0;
+        m_autoignition = 0;
         m_flameEvent.burnedFraction = 0;
         m_flameEvent.lastVolume = getVolume();
         m_flameEvent.travel_x = 0;
@@ -514,6 +515,15 @@ void CombustionChamber::updateFlame(double dt) {
         flame.burnedFraction + dt * (laminar + pending * S_L / microscale));
     flame.entrainedFraction =
         clamp(flame.entrainedFraction + dt * entrainment, burned, 1.0);
+
+    // Knock: what the flame has not reached in time burns at once
+    if (m_autoignition < 1) {
+        m_autoignition += dt / m_fuel->autoignitionDelay(T_u, P);
+        if (m_autoignition >= 1 && burned < 0.9) {
+            m_knocked = true;
+            flame.entrainedFraction = 1.0;
+        }
+    }
 
     const double n = (burned - flame.burnedFraction) * m_system.n();
     const double fuelBurned = m_system.react(n * flame.efficiency, flame.globalMix);

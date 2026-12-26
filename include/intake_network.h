@@ -16,6 +16,18 @@ class IntakeNetwork : public ExhaustNetwork {
         void setThrottleArea(double area) { m_primaries.back().spec.orificeArea = area; }
         void setOutsideMix(const GasSystem::Mix &mix);
 
+        // The air at the mouth of the duct, for an engine with a charger
+        void setOutside(double pressure, double temperature) {
+            m_params.atmosphericPressure = pressure;
+            m_params.atmosphericTemperature = temperature;
+        }
+        // kg that came in through the duct since the last call
+        double takeInflow() {
+            const double inflow = m_inflow;
+            m_inflow = 0;
+            return inflow;
+        }
+
         void finishIntakeStep();
 
         // mol/s from the duct into the plenum
@@ -36,6 +48,7 @@ class IntakeNetwork : public ExhaustNetwork {
         virtual void finishSync() override;
 
         GasSystem *m_plenum = nullptr;
+        double m_inflow = 0;
 
         // State of the plenum while the pipes advance
         double m_plenumPressure = 0, m_plenumTemperature = 0;

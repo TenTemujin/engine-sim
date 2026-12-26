@@ -7,6 +7,7 @@
 #include "function.h"
 #include "units.h"
 
+#include <cmath>
 #include <random>
 #include <string>
 
@@ -31,6 +32,7 @@ class IgnitionModule : public Part {
             double revLimit = units::rpm(6000.0);
             double limiterDuration = 0.5 * units::sec;
             Limiter limiter = Limiter::SoftFuel;
+            double boostRetard = units::angle(9.0, units::deg);     // later spark for every bar of boost
             double limiterRange = units::rpm(150.0);    // from the first to the last cut spark
         };
 
@@ -66,6 +68,10 @@ class IgnitionModule : public Part {
         // all cut the spark.
         bool m_limitWithFuel = false;
         double m_overrunTrim = 0.0;    // The same, late spark for a burble
+        void setBoost(double pressure) { m_boostTrim = -m_boostRetard * pressure / units::pressure(1.0, units::bar); }
+        // Knock control: every knock takes some advance away, it comes back slowly
+        void knock() { m_knockTrim = std::fmax(m_knockTrim - units::angle(1.0, units::deg), units::angle(-15.0, units::deg)); }
+        double getKnockTrim() const { return m_knockTrim; }
         double m_idleTrim = 0.0;   // The same, set by the idle control
 
     protected:
@@ -75,6 +81,7 @@ class IgnitionModule : public Part {
 
         Limiter m_limiter = Limiter::SoftFuel;
         double m_limiterRange = units::rpm(150.0);
+        double m_boostRetard = 0.0, m_boostTrim = 0.0, m_knockTrim = 0.0;
         double m_limiterTrim = 0.0, m_cutShare = 0.0, m_cutSum = 0.0;
         std::minstd_rand m_generator;
 

@@ -35,6 +35,7 @@ namespace es_script {
             params.limiterDuration = m_limiterDuration;
             params.limiter = m_parsedLimiter;
             params.limiterRange = m_limiterRange;
+            params.boostRetard = m_boostRetard;
             engine->getIgnitionModule()->initialize(params);
 
             for (const Post &post : m_posts) {
@@ -62,6 +63,7 @@ namespace es_script {
             addInput("limiter_duration", &m_limiterDuration);
             addInput("limiter", &m_limiter);
             addInput("limiter_range", &m_limiterRange);
+            addInput("boost_retard", &m_boostRetard);
 
             ObjectReferenceNode<IgnitionModuleNode>::registerInputs();
         }
@@ -85,6 +87,7 @@ namespace es_script {
         double m_limiterDuration = 0.0;
         std::string m_limiter;
         double m_limiterRange = 0.0;
+        double m_boostRetard = 0.0;
         IgnitionModule::Limiter m_parsedLimiter = IgnitionModule::Limiter::SoftFuel;
         std::vector<Post> m_posts;
     };

@@ -4,6 +4,7 @@
 #include "object_reference_node.h"
 
 #include "engine_context.h"
+#include "charger_node.h"
 #include "impulse_response_node.h"
 
 #include "engine_sim.h"
@@ -21,6 +22,8 @@ namespace es_script {
             parameters.impulseResponse = m_impulseResponse->generate(context);
 
             exhaust->initialize(parameters);
+
+            exhaust->setCharger(m_charger->generate(context));
 
             return exhaust;
         }
@@ -58,6 +61,8 @@ namespace es_script {
             addInput("wall_thickness", &m_parameters.wallThickness);
             addInput("wall_temperature", &m_parameters.wallTemperature);
 
+            addInput("turbine", &m_charger, InputTarget::Type::Object);
+
             ObjectReferenceNode<ExhaustSystemNode>::registerInputs();
         }
 
@@ -70,6 +75,7 @@ namespace es_script {
 
         ImpulseResponseNode *m_impulseResponse = nullptr;
         ExhaustSystem::Parameters m_parameters;
+        ChargerNode *m_charger = nullptr;
     };
 
 } /* namespace es_script */

@@ -36,6 +36,7 @@ namespace es_script {
             addInput("molecular_mass", &m_parameters.molecularMass);
             addInput("energy_density", &m_parameters.energyDensity);
             addInput("density", &m_parameters.density);
+            addInput("octane", &m_parameters.octane);
             addInput("molecular_afr", &m_parameters.molecularAfr);
             addInput("max_burning_efficiency", &m_parameters.maxBurningEfficiency);
             addInput("burning_efficiency_randomness", &m_parameters.burningEfficiencyRandomness);

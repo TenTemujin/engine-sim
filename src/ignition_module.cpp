@@ -48,6 +48,7 @@ void IgnitionModule::initialize(const Parameters &params) {
     m_limiterDuration = params.limiterDuration;
     m_limiter = params.limiter;
     m_limiterRange = params.limiterRange;
+    m_boostRetard = params.boostRetard;
 }
 
 void IgnitionModule::setFiringOrder(int cylinderIndex, double angle) {
@@ -103,6 +104,7 @@ void IgnitionModule::update(double dt) {
         }
     }
 
+    m_knockTrim = std::fmin(m_knockTrim + units::angle(1.5, units::deg) * dt, 0.0);
     m_revLimitTimer -= dt;
     if (std::fabs(m_crankshaft->m_body.v_theta) > m_revLimit) {
         m_revLimitTimer = m_limiterDuration;
@@ -138,7 +140,8 @@ void IgnitionModule::resetIgnitionEvents() {
 }
 
 double IgnitionModule::getTimingAdvance() {
-    return m_timingCurve->sampleTriangle(-m_crankshaft->m_body.v_theta) + m_timingTrim + m_idleTrim + m_overrunTrim + m_limiterTrim;
+    return m_timingCurve->sampleTriangle(-m_crankshaft->m_body.v_theta) + m_timingTrim + m_idleTrim + m_overrunTrim + m_limiterTrim
+        + m_boostTrim + m_knockTrim;
 }
 
 IgnitionModule::SparkPlug *IgnitionModule::getPlug(int i) {

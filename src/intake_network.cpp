@@ -47,6 +47,7 @@ void IntakeNetwork::advancePipe(int i) {
         prim.pipe.applyOpenEnd(
             +1, m_params.atmosphericPressure, m_params.atmosphericTemperature, m_atmScalars);
         m_stepDisplaced += displacedFlow(prim.pipe) * m_pending;
+        m_inflow -= prim.pipe.endMassFlow(+1) * m_pending;
     }
     else prim.pipe.applyOpenEnd(+1, m_plenumPressure, m_plenumTemperature, m_plenumScalars);
 

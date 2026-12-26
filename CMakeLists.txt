@@ -48,6 +48,7 @@ add_library(engine-sim STATIC
     # Source files
     src/audio_buffer.cpp
     src/camshaft.cpp
+    src/charger.cpp
     src/crankshaft.cpp
     src/combustion_chamber.cpp
     src/connecting_rod.cpp
@@ -98,6 +99,7 @@ add_library(engine-sim STATIC
     include/audio_buffer.h
     include/application_settings.h
     include/camshaft.h
+    include/charger.h
     include/crankshaft.h
     include/combustion_chamber.h
     include/connecting_rod.h

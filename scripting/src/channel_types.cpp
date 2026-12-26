@@ -10,6 +10,7 @@ DEFINE_CHANNEL(CylinderBankChannel);
 DEFINE_CHANNEL(PistonChannel);
 DEFINE_CHANNEL(FunctionChannel);
 DEFINE_CHANNEL(IntakeChannel);
+DEFINE_CHANNEL(ChargerChannel);
 DEFINE_CHANNEL(ExhaustSystemChannel);
 DEFINE_CHANNEL(CylinderHeadChannel);
 DEFINE_CHANNEL(CamshaftChannel);

@@ -11,11 +11,14 @@
 #include "exhaust_system.h"
 #include "ignition_module.h"
 #include "intake.h"
+#include "charger.h"
 #include "combustion_chamber.h"
 #include "units.h"
 #include "throttle.h"
 
+#include <memory>
 #include <string>
+#include <vector>
 
 class Simulator;
 class Vehicle;
@@ -111,6 +114,9 @@ class Engine : public Part {
         IgnitionModule *getIgnitionModule() { return &m_ignitionModule; }
         ExhaustSystem *getExhaustSystem(int i) const { return &m_exhaustSystems[i]; }
         Intake *getIntake(int i) const { return &m_intakes[i]; }
+        Charger *addCharger(const Charger::Parameters &params);
+        int getChargerCount() const { return static_cast<int>(m_chargers.size()); }
+        Charger *getCharger(int i) const { return m_chargers[i].get(); }
         CombustionChamber *getChamber(int i) const { return &m_combustionChambers[i]; }
         Fuel *getFuel() { return &m_fuel; }
 
@@ -150,6 +156,8 @@ class Engine : public Part {
 
         ExhaustSystem *m_exhaustSystems;
         int m_exhaustSystemCount;
+
+        std::vector<std::unique_ptr<Charger>> m_chargers;
 
         Intake *m_intakes;
         int m_intakeCount;

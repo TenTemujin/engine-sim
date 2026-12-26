@@ -18,6 +18,7 @@ class Fuel {
             double density =
                 units::mass(0.755, units::kg) / units::volume(1.0, units::L);
             double molecularAfr = 25 / 2.0;
+            double octane = 98.0;   // RON
             double burningEfficiencyRandomness = 0.5;
             double lowEfficiencyAttenuation = 0.6;
             double maxBurningEfficiency = 0.8;
@@ -55,6 +56,8 @@ class Fuel {
             double residualFraction = 0.0) const;
 
         double getMolecularAfr() const { return m_molecularAfr; }
+        // Time in s until the unburned mixture lights itself, Douglas and Eyzat (SAE 780080)
+        double autoignitionDelay(double T, double P) const;
 
     protected:
         std::string m_name;
@@ -62,6 +65,7 @@ class Fuel {
         double m_energyDensity;
         double m_density;
         double m_molecularAfr;
+        double m_octane = 98.0;
         double m_maxBurningEfficiency;
         double m_burningEfficiencyRandomness;
         double m_lowEfficiencyAttenuation;

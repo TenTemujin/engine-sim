@@ -54,6 +54,7 @@ class PistonEngineSimulator : public Simulator {
             double runners = 0.05;      // intake runners through their walls
             double engine = 1.0;
             float room = 0.3f;
+            double charger = 0.35;      // whine, whistle and blow-off
         };
         // "outside", "exhaust", "intake" (open air box) or "engine"
         void setMicrophone(const std::string &position);
@@ -118,6 +119,11 @@ class PistonEngineSimulator : public Simulator {
         std::uniform_real_distribution<double> m_burbleChance{ 0.0, 1.0 };
         bool m_overrunCut = false;
         void injectFuel(double dt);
+        void updateBoost(double dt);
+        void stepChargers(double dt);
+        double m_boost = 0;                     // Pa, filtered
+        double m_tonePhase = 0;
+        FlowNoise m_blowOffNoise;
         Microphone m_microphone;
         double m_airbox = 0;                    // state of the air box filter
         IdleController m_idle;

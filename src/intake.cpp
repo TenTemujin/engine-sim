@@ -93,7 +93,7 @@ void Intake::process(double dt) {
     flowParams.dt = dt;
 
     if (isLumped()) {
-        m_atmosphere.reset(units::pressure(1.0, units::atm), units::celcius(25.0), fuelAirMix);
+        m_atmosphere.reset(outsidePressure(), outsideTemperature(), fuelAirMix);
         flowParams.system_0 = &m_atmosphere;
         flowParams.system_1 = &m_system;
         flowParams.k_flow = flowAttenuation * m_inputFlowK;
@@ -101,6 +101,7 @@ void Intake::process(double dt) {
     }
     else {
         m_network.setOutsideMix(fuelAirMix);
+        m_network.setOutside(outsidePressure(), outsideTemperature());
         m_network.setThrottleArea(
             flowAttenuation * m_inputFlowK * std::sqrt(units::AirMolecularMass));
         m_flow = m_network.throttleFlow() * dt;
@@ -109,7 +110,7 @@ void Intake::process(double dt) {
     m_atmosphere.reset(units::pressure(1.0, units::atm), units::celcius(25.0), fuelMix);
     flowParams.system_0 = &m_atmosphere;
     flowParams.system_1 = &m_system;
-    flowParams.k_flow = m_idleFlowK;
+    flowParams.k_flow = (m_charger != nullptr) ? 0.0 : m_idleFlowK;     // the charge pipe is closed
     const double idleCircuitFlow = m_system.flow(flowParams);
 
     m_system.dissipateExcessVelocity();
@@ -165,4 +166,12 @@ void Intake::buildNetwork() {
 
 void Intake::finishNetworkStep() {
     if (!isLumped()) m_network.finishIntakeStep();
+}
+
+double Intake::outsidePressure() const {
+    return (m_charger != nullptr) ? m_charger->getPressure() : units::pressure(1.0, units::atm);
+}
+
+double Intake::outsideTemperature() const {
+    return (m_charger != nullptr) ? m_charger->getTemperature() : units::celcius(25.0);
 }
