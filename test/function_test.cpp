@@ -58,7 +58,8 @@ TEST(FunctionTests, FunctionRandomAddTest) {
 
 TEST(FunctionTests, FunctionGaussianTest) {
     Function f;
-    f.initialize(0, 1.0);
+    // Narrower than the distance between the samples, so that these stand out
+    f.initialize(0, 0.45);
     f.addSample(0.0, 1.0);
     f.addSample(2.0, 1.0);
     f.addSample(3.0, 5.0);
@@ -71,9 +72,11 @@ TEST(FunctionTests, FunctionGaussianTest) {
     EXPECT_NEAR(f.sampleGaussian(100.0), 10.0, 1E-3);
     EXPECT_NEAR(f.sampleGaussian(-100.0), 1.0, 1E-3);
 
+    // Never leaves the range of its neighbours
     for (double s = 2.0; s <= 3.0; s += 0.001) {
         const double v = f.sampleGaussian(s);
-        std::cerr << v << "\n";
+        EXPECT_GE(v, 1.0 - 1E-9);
+        EXPECT_LE(v, 5.5);
     }
 
     f.destroy();

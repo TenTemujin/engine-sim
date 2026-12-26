@@ -2,7 +2,11 @@
 
 #include "../include/synthesizer.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <thread>
+#include <vector>
 
 using namespace std::chrono_literals;
 
@@ -27,11 +31,11 @@ void setupStandardSynthesizer(Synthesizer &synth) {
 
 void setupSynchronizedSynthesizer(Synthesizer &synth) {
     Synthesizer::Parameters params;
-    params.audioBufferSize = 512 * 16;
-    params.audioSampleRate = 32;
-    params.inputBufferSize = 1024;
-    params.inputChannelCount = 8;
-    params.inputSampleRate = 32;
+    params.audioBufferSize = 44100;
+    params.audioSampleRate = 44100;
+    params.inputBufferSize = 4096;
+    params.inputChannelCount = 2;
+    params.inputSampleRate = 44100;
 
     Synthesizer::AudioParameters audioParams;
     audioParams.airNoise = 0.0;
@@ -39,9 +43,48 @@ void setupSynchronizedSynthesizer(Synthesizer &synth) {
     audioParams.levelerMaxGain = 1.0;
     audioParams.levelerMinGain = 1.0;
     audioParams.dF_F_mix = 0.0;
+    audioParams.volume = 1.0;
     params.initialAudioParameters = audioParams;
 
     synth.initialize(params);
+}
+
+constexpr int BlockSize = 512;
+
+void writeTone(Synthesizer &synth, int block, double amplitude) {
+    for (int i = 0; i < BlockSize; ++i) {
+        const double t = (block * BlockSize + i) / 44100.0;
+        const double v = amplitude * std::sin(2 * 3.14159265358979 * 200.0 * t);
+        const double data[] = { v, v };
+        synth.writeInput(data);
+    }
+
+    synth.endInputBlock();
+}
+
+// Every block is rendered before the next one is written
+std::vector<int16_t> renderTone(double amplitude, int blocks) {
+    Synthesizer synth;
+    setupSynchronizedSynthesizer(synth);
+
+    std::vector<int16_t> output;
+    for (int block = 0; block < blocks; ++block) {
+        writeTone(synth, block, amplitude);
+        synth.renderAudio();
+
+        std::vector<int16_t> samples(BlockSize);
+        const int read = synth.readAudioOutput(BlockSize, samples.data());
+        output.insert(output.end(), samples.begin(), samples.begin() + read);
+    }
+
+    synth.destroy();
+    return output;
+}
+
+double level(const std::vector<int16_t> &samples, size_t first) {
+    double sum = 0;
+    for (size_t i = first; i < samples.size(); ++i) sum += double(samples[i]) * samples[i];
+    return std::sqrt(sum / (samples.size() - first));
 }
 
 TEST(SynthesizerTests, SynthesizerSanityCheck) {
@@ -108,83 +151,49 @@ TEST(SynthesizerTests, SynthesizerSampleTest) {
 */
 
 TEST(SynthesizerTests, SynthesizerSystemTestSingleThread) {
-    constexpr int inputSamples = 64;
-    constexpr int outputSamples = 63;
+    constexpr int blocks = 60;
 
-    Synthesizer synth;
-    setupSynchronizedSynthesizer(synth);
+    const std::vector<int16_t> silence = renderTone(0.0, blocks);
+    ASSERT_NEAR(double(silence.size()), blocks * BlockSize, 2);
+    for (int16_t v : silence) ASSERT_EQ(v, 0);
 
-    int16_t *output = new int16_t[outputSamples];
-    int totalSamples = 0;
-
-    for (int i = 0; i < inputSamples;) {
-        for (int j = 0; j < 16; ++j, ++i) {
-            const double v = (double)i;
-            const double data[] = { v, v, v, v, v, v, v, v };
-            synth.writeInput(data);
-        }
-
-        synth.endInputBlock();
-        synth.renderAudio();
-
-        totalSamples += synth.readAudioOutput(16, output + totalSamples);
-        int a = 0;
-    }
-
-    const int rem = synth.readAudioOutput(outputSamples - totalSamples, output + totalSamples);
-
-    EXPECT_EQ(rem, outputSamples - totalSamples);
-
-    for (int i = 0; i < 16; ++i) {
-        EXPECT_EQ(output[i], 0);
-    }
-
-    for (int i = 16; i < outputSamples; ++i) {
-        EXPECT_EQ(output[i], (i - 16) * 10 * 8);
-    }
-
-    synth.destroy();
-    delete[] output;
+    // As long as the input, audible, and in proportion to it
+    const std::vector<int16_t> quiet = renderTone(500.0, blocks), loud = renderTone(1000.0, blocks);
+    ASSERT_EQ(quiet.size(), silence.size());
+    const double quietLevel = level(quiet, quiet.size() / 2), loudLevel = level(loud, loud.size() / 2);
+    EXPECT_GT(quietLevel, 100.0);
+    EXPECT_NEAR(loudLevel / quietLevel, 2.0, 0.05);
 }
 
 TEST(SynthesizerTests, SynthesizerSystemTest) {
-    constexpr int inputSamples = 1024;
-    constexpr int outputSamples = 1023;
+    constexpr int blocks = 60;
+    const std::vector<int16_t> expected = renderTone(1000.0, blocks);
 
     Synthesizer synth;
     setupSynchronizedSynthesizer(synth);
     synth.startAudioRenderingThread();
 
-    int16_t *output = new int16_t[outputSamples];
-    int totalSamples = 0;
+    // The rendering thread has to give the same samples
+    std::vector<int16_t> output;
+    for (int block = 0; block < blocks; ++block) {
+        writeTone(synth, block, 1000.0);
+        synth.waitProcessed();
 
-    for (int i = 0; i < inputSamples;) {
-        for (int j = 0; j < 16; ++j, ++i) {
-            const double v = (double)i;
-            const double data[] = { v, v, v, v, v, v, v, v };
-            synth.writeInput(data);
+        const auto start = std::chrono::steady_clock::now();
+        while (output.size() < size_t(block + 1) * BlockSize - 2
+            && std::chrono::steady_clock::now() - start < 2s)
+        {
+            int16_t sample;
+            if (synth.readAudioOutput(1, &sample) == 1) output.push_back(sample);
+            else std::this_thread::sleep_for(100us);
         }
-
-        const int samplesReturned = synth.readAudioOutput(8, output + totalSamples);
-        totalSamples += samplesReturned;
-    }
-
-    synth.endInputBlock();
-    synth.waitProcessed();
-
-    const int rem = synth.readAudioOutput(outputSamples - totalSamples, output + totalSamples);
-    EXPECT_EQ(rem, outputSamples - totalSamples);
-
-    for (int i = 0; i < 16; ++i) {
-        EXPECT_EQ(output[i], 0);
-    }
-
-    for (int i = 16; i < outputSamples; ++i) {
-        EXPECT_EQ(output[i], std::min(32767, (i - 16) * 10 * 8));
     }
 
     synth.endAudioRenderingThread();
     synth.destroy();
 
-    delete[] output;
+    ASSERT_GE(output.size(), expected.size() - 2);
+    for (size_t i = 0; i < std::min(output.size(), expected.size()); ++i) {
+        ASSERT_EQ(output[i], expected[i]) << i;
+    }
 }
