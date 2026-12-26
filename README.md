@@ -6,6 +6,42 @@
 To get the newest releases of the game, [click here](https://github.com/Engine-Simulator/engine-sim-community-edition).
 ---
 
+## About this fork
+
+This fork of [ange-yaghi/engine-sim](https://github.com/ange-yaghi/engine-sim) aims at a more realistic engine response and sound, for any engine that can be described in a script. It is work in progress on the `realism` branch.
+
+**What is different**
+
+- **Gas dynamics:** one-dimensional compressible flow in the intake runners, exhaust primaries, collectors and pipes, with friction, heat transfer and unburnt fuel that can burn in the exhaust.
+- **Combustion:** dilution by residual gas and Woschni heat transfer to the walls.
+- **Engine management:** sequential port injection with a wall film, idle control, fuel cut and optional burble on the overrun, cam phasing at idle.
+- **Exhaust:** dimensions, wall thickness and material of the manifold, pipes, resonator and muffler are script inputs of `exhaust_system`. They shape both the torque and the sound.
+- **Sound:** the muffler, turbulence, ringing walls, valvetrain and the reflection from the ground are modelled for each engine.
+- **Speed:** the gas dynamics run on several threads and use AVX2. Configure with `-DENGINE_SIM_AVX2=OFF` for processors without it.
+
+**Rev limiters**
+
+Set `limiter` in `ignition_module`:
+
+| Value | Above the rev limit |
+| :--- | :--- |
+| `soft_fuel` (default) | No fuel for every other cylinder, for all of them 1% higher |
+| `hard_fuel` | No fuel at all for `limiter_duration` |
+| `hard_spark` | No spark for `limiter_duration`, the mixture burns in the exhaust |
+| `rolling_spark` | A growing share of the sparks is cut, going around the cylinders |
+| `retard` | Late spark first, then the same as `rolling_spark` |
+
+`limiter_range` is the speed range of the last two. Engines without fuel injection always cut the spark.
+
+**Known limits**
+
+- Peak torque of the Ferrari F136 and the Suzuki Hayabusa is still well below the real engines.
+- Many exhaust dimensions are estimates, because the makers do not publish them.
+- There is no forced induction yet.
+- Three `GasSystemTests`, `FunctionGaussianTest` and `SynthesizerSystemTest` fail, and `SynthesizerSystemTestSingleThread` crashes.
+
+The duct solver and the exhaust network are based on work by Arcindweld (MIT License).
+
 ## What is this?
 
 This is a real-time internal combustion engine simulation **designed specifically to produce engine audio and simulate engine response characteristics.** It is NOT a scientific tool and cannot be expected to provide accurate figures for the purposes of engineering or engine tuning.
