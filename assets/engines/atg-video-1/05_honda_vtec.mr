@@ -20,36 +20,8 @@ private node honda_vtec_head {
     input exhaust_runner_volume: 50.0 * units.cc;
     input exhaust_runner_cross_section_area: 1.25 * units.inch * 1.25 * units.inch;
 
-    input flow_attenuation: 1.0;
-    input lift_scale: 1.0;
     input flip_display: false;
     alias output __out: head;
-
-    function intake_flow(50 * units.thou)
-    intake_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 50 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 80 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 125 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 190 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 210 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 225 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 230 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 250 * flow_attenuation)
-
-    function exhaust_flow(50 * units.thou)
-    exhaust_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 50 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 80 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 110 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 130 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 150 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 160 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 170 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 170 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 170 * flow_attenuation)
 
     generic_cylinder_head head(
         chamber_volume: chamber_volume,
@@ -58,8 +30,8 @@ private node honda_vtec_head {
         exhaust_runner_volume: exhaust_runner_volume,
         exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
 
-        intake_port_flow: intake_flow,
-        exhaust_port_flow: exhaust_flow,
+        intake_port_flow: valve_flow(33.0 * units.mm),
+        exhaust_port_flow: valve_flow(28.0 * units.mm),
         valvetrain: vtec_valvetrain(
             vtec_intake_camshaft: camshaft_set.vtec_intake_cam,
             vtec_exhaust_camshaft: camshaft_set.vtec_exhaust_cam,
@@ -107,25 +79,25 @@ private node honda_vtec_camshaft {
     label rot360(360 * units.deg)
 
     _exhaust_cam
-        .add_lobe(rot360 + exhaust_lobe_center - (0.0 / 4) * cycle)
-        .add_lobe(rot360 + exhaust_lobe_center - (3.0 / 4) * cycle)
-        .add_lobe(rot360 + exhaust_lobe_center - (1.0 / 4) * cycle)
-        .add_lobe(rot360 + exhaust_lobe_center - (2.0 / 4) * cycle)
+        .add_lobe(rot360 - exhaust_lobe_center + (0.0 / 4) * cycle)
+        .add_lobe(rot360 - exhaust_lobe_center + (3.0 / 4) * cycle)
+        .add_lobe(rot360 - exhaust_lobe_center + (1.0 / 4) * cycle)
+        .add_lobe(rot360 - exhaust_lobe_center + (2.0 / 4) * cycle)
     _intake_cam
-        .add_lobe(rot360 - intake_lobe_center - (0.0 / 4) * cycle)
-        .add_lobe(rot360 - intake_lobe_center - (3.0 / 4) * cycle)
-        .add_lobe(rot360 - intake_lobe_center - (1.0 / 4) * cycle)
-        .add_lobe(rot360 - intake_lobe_center - (2.0 / 4) * cycle)
+        .add_lobe(rot360 + intake_lobe_center + (0.0 / 4) * cycle)
+        .add_lobe(rot360 + intake_lobe_center + (3.0 / 4) * cycle)
+        .add_lobe(rot360 + intake_lobe_center + (1.0 / 4) * cycle)
+        .add_lobe(rot360 + intake_lobe_center + (2.0 / 4) * cycle)
     _vtec_exhaust_cam
-        .add_lobe(rot360 + vtec_exhaust_lobe_center - (0.0 / 4) * cycle)
-        .add_lobe(rot360 + vtec_exhaust_lobe_center - (3.0 / 4) * cycle)
-        .add_lobe(rot360 + vtec_exhaust_lobe_center - (1.0 / 4) * cycle)
-        .add_lobe(rot360 + vtec_exhaust_lobe_center - (2.0 / 4) * cycle)
+        .add_lobe(rot360 - vtec_exhaust_lobe_center + (0.0 / 4) * cycle)
+        .add_lobe(rot360 - vtec_exhaust_lobe_center + (3.0 / 4) * cycle)
+        .add_lobe(rot360 - vtec_exhaust_lobe_center + (1.0 / 4) * cycle)
+        .add_lobe(rot360 - vtec_exhaust_lobe_center + (2.0 / 4) * cycle)
     _vtec_intake_cam
-        .add_lobe(rot360 - vtec_intake_lobe_center - (0.0 / 4) * cycle)
-        .add_lobe(rot360 - vtec_intake_lobe_center - (3.0 / 4) * cycle)
-        .add_lobe(rot360 - vtec_intake_lobe_center - (1.0 / 4) * cycle)
-        .add_lobe(rot360 - vtec_intake_lobe_center - (2.0 / 4) * cycle)
+        .add_lobe(rot360 + vtec_intake_lobe_center + (0.0 / 4) * cycle)
+        .add_lobe(rot360 + vtec_intake_lobe_center + (3.0 / 4) * cycle)
+        .add_lobe(rot360 + vtec_intake_lobe_center + (1.0 / 4) * cycle)
+        .add_lobe(rot360 + vtec_intake_lobe_center + (2.0 / 4) * cycle)
 }
 
 public node honda_vtec_i4 {
@@ -134,12 +106,9 @@ public node honda_vtec_i4 {
     engine engine(
         name: "Honda B18C5 [VTEC, I4]",
         starter_torque: 70 * units.lb_ft,
-        starter_speed: -500 * units.rpm,
+        starter_speed: 300 * units.rpm,
         redline: 8400 * units.rpm,
-        fuel: fuel(
-            max_turbulence_effect: 2.5,
-            max_burning_efficiency: 0.75
-        ),
+        idle_speed: 800 * units.rpm,
         throttle_gamma: 2.0,
         hf_gain: 0.002,
         noise: 0.253,
@@ -202,21 +171,22 @@ public node honda_vtec_i4 {
 
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
-        primary_tube_length: 10.0 * units.inch,
-        primary_flow_rate: k_carb(200.0),
+        // Sizes estimated from the layout, the maker does not publish them
+        primary_tube_length: 60.0 * units.cm,
+        primary_flow_rate: k_carb(400.0),
         velocity_decay: 1.0,
-        volume: 100.0 * units.L
+        primary_diameter: 42.0 * units.mm,
+        collector_diameter: 57.0 * units.mm,
+        resonator_length: 30.0 * units.cm,
+        muffler_length: 45.0 * units.cm,
+        muffler_diameter: 20.0 * units.cm,
+        manifold_thickness: 1.2 * units.mm
     )
 
     exhaust_system exhaust0(
         es_params,
-        audio_volume: 8 * 0.75,
-        impulse_response: ir_lib.mild_exhaust_0
-    )
-
-    exhaust_system exhaust1(
-        es_params,
-        audio_volume: 8 * 1.0,
+        length: 3.2 * units.m,
+        audio_volume: 1.0,
         impulse_response: ir_lib.mild_exhaust_0
     )
 
@@ -241,7 +211,7 @@ public node honda_vtec_i4 {
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj1,
             intake: intake,
-            exhaust_system: exhaust1,
+            exhaust_system: exhaust0,
             ignition_wire: wires.wire2,
             sound_attenuation: 1.1
         )
@@ -259,7 +229,7 @@ public node honda_vtec_i4 {
             connecting_rod: connecting_rod(cr_params),
             rod_journal: rj3,
             intake: intake,
-            exhaust_system: exhaust1,
+            exhaust_system: exhaust0,
             ignition_wire: wires.wire4,
             sound_attenuation: 0.9
         )
@@ -271,28 +241,28 @@ public node honda_vtec_i4 {
 
     harmonic_cam_lobe intake_lobe(
         duration_at_50_thou: 210 * units.deg,
-        gamma: 1.0,
+        gamma: 0.75,
         lift: 6.9 * units.mm,
         steps: 100
     )
 
     harmonic_cam_lobe exhaust_lobe(
         duration_at_50_thou: 190 * units.deg,
-        gamma: 1.0,
+        gamma: 0.75,
         lift: 6.5 * units.mm,
         steps: 100
     )
 
     harmonic_cam_lobe vtec_intake_lobe(
         duration_at_50_thou: 240 * units.deg,
-        gamma: 0.5,
+        gamma: 0.7,
         lift: 11.5 * units.mm,
         steps: 100
     )
 
     harmonic_cam_lobe vtec_exhaust_lobe(
         duration_at_50_thou: 232 * units.deg,
-        gamma: 0.5,
+        gamma: 0.7,
         lift: 10.5 * units.mm,
         steps: 100
     )
@@ -320,11 +290,11 @@ public node honda_vtec_i4 {
 
     function timing_curve(1000 * units.rpm)
     timing_curve
-        .add_sample(0000 * units.rpm, -25 * units.deg)
-        .add_sample(1000 * units.rpm, -25 * units.deg)
-        .add_sample(2000 * units.rpm, -30 * units.deg)
-        .add_sample(3000 * units.rpm, -40 * units.deg)
-        .add_sample(4000 * units.rpm, -40 * units.deg)
+        .add_sample(0000 * units.rpm, 25 * units.deg)
+        .add_sample(1000 * units.rpm, 25 * units.deg)
+        .add_sample(2000 * units.rpm, 30 * units.deg)
+        .add_sample(3000 * units.rpm, 40 * units.deg)
+        .add_sample(4000 * units.rpm, 40 * units.deg)
 
     ignition_module ignition_module(
         timing_curve: timing_curve,
@@ -332,9 +302,9 @@ public node honda_vtec_i4 {
         limiter_duration: 0.05)
     ignition_module
             .connect_wire(wires.wire1, (0.0 / 4.0) * cycle)
-            .connect_wire(wires.wire3, (3.0 / 4.0) * cycle)
+            .connect_wire(wires.wire3, (1.0 / 4.0) * cycle)
             .connect_wire(wires.wire4, (2.0 / 4.0) * cycle)
-            .connect_wire(wires.wire2, (1.0 / 4.0) * cycle)
+            .connect_wire(wires.wire2, (3.0 / 4.0) * cycle)
 
     engine.add_ignition_module(ignition_module)
 }
@@ -345,7 +315,7 @@ private node integra_type_r {
             mass: 2400 * units.lb,
             drag_coefficient: 0.2,
             cross_sectional_area: (66 * units.inch) * (50 * units.inch),
-            diff_ratio: 3.55,
+            diff_ratio: 4.4,
             tire_radius: 10 * units.inch,
             rolling_resistance: 300 * units.N
         );

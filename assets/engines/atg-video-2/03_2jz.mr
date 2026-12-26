@@ -78,51 +78,22 @@ private node t2jz_head {
     input intake_camshaft;
     input exhaust_camshaft;
     input chamber_volume: 50 * units.cc;
-    input intake_runner_volume: 149.6 * units.cc;
-    input intake_runner_cross_section_area: 1.9 * units.inch * 1.9 * units.inch;
-    input exhaust_runner_volume: 50.0 * units.cc;
-    input exhaust_runner_cross_section_area: 1.25 * units.inch * 1.25 * units.inch;
+    // Toyota 2JZ-GE
+    input intake_valve_diameter: 33.5 * units.mm;
+    input exhaust_valve_diameter: 29.0 * units.mm;
 
     input flow_attenuation: 1.0;
-    input lift_scale: 1.0;
     input flip_display: false;
     alias output __out: head;
 
-    function intake_flow(50 * units.thou)
-    intake_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 58 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 103 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 156 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 214 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 249 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 268 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 280 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 280 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 281 * flow_attenuation)
-
-    function exhaust_flow(50 * units.thou)
-    exhaust_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 37 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 72 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 113 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 196 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 222 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 235 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 245 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 246 * flow_attenuation)
-
-    generic_cylinder_head head(
+    poppet_valve_head head(
         chamber_volume: chamber_volume,
-        intake_runner_volume: intake_runner_volume,
-        intake_runner_cross_section_area: intake_runner_cross_section_area,
-        exhaust_runner_volume: exhaust_runner_volume,
-        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
-
-        intake_port_flow: intake_flow,
-        exhaust_port_flow: exhaust_flow,
+        intake_valve_diameter: intake_valve_diameter,
+        exhaust_valve_diameter: exhaust_valve_diameter,
+        intake_valves: 2,
+        exhaust_valves: 2,
+        intake_port_quality: flow_attenuation,
+        exhaust_port_quality: flow_attenuation,
         valvetrain: standard_valvetrain(
             intake_camshaft: intake_camshaft,
             exhaust_camshaft: exhaust_camshaft
@@ -139,6 +110,8 @@ public node t2jz {
     engine engine(
         name: "2JZ [I6]",
         starter_torque: 200 * units.lb_ft,
+        overrun_burble: 0.3,
+        idle_speed: 700 * units.rpm,
         redline: 6000 * units.rpm,
         fuel: fuel(
             max_burning_efficiency: 1.0
@@ -220,30 +193,38 @@ public node t2jz {
     )
 
     intake intake(
-        plenum_volume: 1.0 * units.L,
+        plenum_volume: 3.0 * units.L,
         plenum_cross_section_area: 10.0 * units.cm2,
         intake_flow_rate: k_carb(500.0),
         runner_flow_rate: k_carb(200.0),
-        runner_length: 40.0 * units.inch,
+        runner_length: 420.0 * units.mm,
         idle_flow_rate: k_carb(0.0),
         idle_throttle_plate_position: 0.9965
     )
 
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
-        primary_tube_length: 40.0 * units.inch,
+        primary_tube_length: 38.0 * units.cm,
         primary_flow_rate: k_carb(400.0),
-        velocity_decay: 1.0
+        velocity_decay: 1.0,
+        // Sizes estimated from the layout, the maker does not publish them
+        primary_diameter: 42.0 * units.mm,
+        collector_diameter: 60.0 * units.mm,
+        resonator_length: 35.0 * units.cm,
+        muffler_length: 55.0 * units.cm,
+        muffler_diameter: 20.0 * units.cm,
+        manifold_material: "cast_iron",
+        manifold_thickness: 4.0 * units.mm
     )
     
     exhaust_system exhaust0(
         es_params,
-        length: 100.0 * units.inch,
+        length: 3.60 * units.m,
         audio_volume: 0.2,
         impulse_response: ir_lib.mild_exhaust_0_reverb)
     exhaust_system exhaust1(
         es_params,
-        length: 100.0 * units.inch,
+        length: 3.60 * units.m,
         audio_volume: 0.2,
         impulse_response: ir_lib.mild_exhaust_0_reverb)
 
@@ -317,17 +298,18 @@ public node t2jz {
 
     engine.add_crankshaft(c0)
 
+    // Stock 2JZ-GE cams as measured by an owner, not factory data
     harmonic_cam_lobe intake_lobe(
-        duration_at_50_thou: 220 * units.deg,
-        gamma: 1.1,
-        lift: 9.78 * units.mm,
+        duration_at_50_thou: 197 * units.deg,
+        gamma: 0.74,
+        lift: 8.5 * units.mm,
         steps: 100
     )
 
     harmonic_cam_lobe exhaust_lobe(
-        duration_at_50_thou: 220 * units.deg,
-        gamma: 1.1,
-        lift: 9.60 * units.mm,
+        duration_at_50_thou: 203 * units.deg,
+        gamma: 0.74,
+        lift: 8.7 * units.mm,
         steps: 100
     )
 
@@ -336,8 +318,8 @@ public node t2jz {
 
         intake_lobe_profile: intake_lobe,
         exhaust_lobe_profile: exhaust_lobe,
-        intake_lobe_center: 116 * units.deg,
-        exhaust_lobe_center: 116 * units.deg,
+        intake_lobe_center: 112 * units.deg,
+        exhaust_lobe_center: 112 * units.deg,
         base_radius: (34.0 / 2) * units.mm
     )
 
@@ -346,7 +328,7 @@ public node t2jz {
             chamber_volume: 50 * units.cc,
             intake_camshaft: camshaft.intake_cam,
             exhaust_camshaft: camshaft.exhaust_cam,
-            flow_attenuation: 0.9
+            flow_attenuation: 1.0
         )
     )
 
