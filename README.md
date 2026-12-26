@@ -1,6 +1,32 @@
 # Engine Simulator
 ![Alt text](docs/public/screenshots/screenshot_v01.png?raw=true)
 ---
+# Realism fork (work in progress)
+
+This fork of [ange-yaghi/engine-sim](https://github.com/ange-yaghi/engine-sim) aims at a more realistic engine response and sound. The `realism-snapshot` branch is a snapshot of ongoing work: it has not been verified to build or pass tests as committed.
+
+## What changes
+
+- **Gas dynamics:** quasi-1-D compressible flow in the exhaust (primaries, junction, collector) and in the intake (runners and inlet duct), with wall friction and heat transfer.
+- **Combustion:** residual gas dilution and Woschni wall heat transfer.
+- **Engine management:** sequential port injection with a wall film, idle control, overrun fuel cut and burble.
+- **Performance:** multithreaded simulation step, a dedicated impulse solver and AVX2 (on by default, `-DENGINE_SIM_AVX2=OFF` to disable).
+- **Tooling:** a headless dynamometer and tests for the duct solver and exhaust network.
+
+## Headless dynamometer
+
+Built as `engine-sim-dyno` when Piranha scripting is enabled. Run it from the repository root:
+
+```
+engine-sim-dyno <script.mr> <start rpm> <end rpm> <step rpm> [timing trim deg] [lambda] [output.wav]
+```
+
+It prints a torque curve as CSV. With an output file it records a full pull instead.
+
+The analysis scripts in `tools/bench/` are kept as they were used: they expect to live in `build/bench/` and some need Python with NumPy and `ffmpeg`.
+
+---
+
 # Engine Simulator has moved!
 
 To get the newest releases of the game, [click here](https://github.com/Engine-Simulator/engine-sim-community-edition).
