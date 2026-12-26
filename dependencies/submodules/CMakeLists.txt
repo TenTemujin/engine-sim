@@ -25,6 +25,9 @@ endif (DTV)
 
 add_subdirectory(piranha)
 
+# Newer Boost versions removed path::is_complete(), an old alias of is_absolute()
+target_compile_definitions(piranha PRIVATE is_complete=is_absolute)
+
 set_property(TARGET piranha PROPERTY FOLDER "piranha")
 set_property(TARGET piranha_test PROPERTY FOLDER "piranha")
 set_property(TARGET piranha_reference_compiler PROPERTY FOLDER "piranha")
