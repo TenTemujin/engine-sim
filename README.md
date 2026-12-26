@@ -13,8 +13,9 @@ This fork of [ange-yaghi/engine-sim](https://github.com/ange-yaghi/engine-sim) a
 **What is different**
 
 - **Gas dynamics:** one-dimensional compressible flow in the intake runners, exhaust primaries, collectors and pipes, with friction, heat transfer and unburnt fuel that can burn in the exhaust.
-- **Combustion:** dilution by residual gas and Woschni heat transfer to the walls.
-- **Engine management:** sequential port injection with a wall film, idle control, fuel cut and optional burble on the overrun, cam phasing at idle.
+- **Combustion:** dilution by residual gas, Woschni heat transfer to the walls and knock.
+- **Forced induction:** turbochargers, centrifugal and positive displacement superchargers, see below.
+- **Engine management:** sequential port injection with a wall film or direct injection, idle control, fuel cut and optional burble on the overrun, cam phasing at idle.
 - **Exhaust:** dimensions, wall thickness and material of the manifold, pipes, resonator and muffler are script inputs of `exhaust_system`. They shape both the torque and the sound.
 - **Sound:** the muffler, turbulence, ringing walls, valvetrain and the reflection from the ground are modelled for each engine.
 - **Speed:** the gas dynamics run on several threads and use AVX2. Configure with `-DENGINE_SIM_AVX2=OFF` for processors without it.
@@ -33,12 +34,27 @@ Set `limiter` in `ignition_module`:
 
 `limiter_range` is the speed range of the last two. Engines without fuel injection always cut the spark.
 
+**Forced induction**
+
+Define a `charger` and give it to the `charger` input of the `intake`. A turbocharger also goes to the `turbine` input of every `exhaust_system` that drives it:
+
+```
+charger turbo(
+    type: "turbo",      // or "centrifugal", "displacement"
+    compressor_diameter: 60.0 * units.mm,
+    compressor_flow: 0.29 * units.kg / units.sec,
+    turbine_area: 6.0 * units.cm2,
+    boost: 70.0 * units.kPa
+)
+```
+
+The turbine sits inside the exhaust pipe and takes its work from the pulses. Lag, surge, the wastegate, the blow-off valve and the torque a supercharger costs follow from the sizes. The compressor map is fitted to the one Garrett publishes for the GT2860RS. All inputs are in `es/objects/objects.mr`, two examples in `assets/engines/forced-induction`.
+
 **Known limits**
 
-- Peak torque of the Ferrari F136 and the Suzuki Hayabusa is still well below the real engines.
+- Turbocharger sizes of the examples are estimates. The twin turbo 2JZ-GTE runs both turbochargers all the time, the real one switches the second one on.
+- Engines with 8 cylinders or a high redline can drop frames at full load on processors with slow cores.
 - Many exhaust dimensions are estimates, because the makers do not publish them.
-- There is no forced induction yet.
-- Three `GasSystemTests`, `FunctionGaussianTest` and `SynthesizerSystemTest` fail, and `SynthesizerSystemTestSingleThread` crashes.
 
 The duct solver and the exhaust network are based on work by Arcindweld (MIT License).
 

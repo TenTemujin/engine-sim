@@ -111,7 +111,7 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
 
         double m_mass = 0, m_energy = 0;            // of the charge pipe: kg, J
         double m_pressure = 0, m_temperature = 0, m_outletTemperature = 0;
-        double m_speed = 0, m_flow = 0, m_power = 0;
+        double m_speed = 0, m_flow = 0, m_power = 0, m_friction = 0;
         double m_inertia = 0;
         double m_wastegate = 0, m_boostError = 0, m_bypass = 0;
         double m_blowOff = 0, m_blowOffFlow = 0, m_blowOffVelocity = 0;

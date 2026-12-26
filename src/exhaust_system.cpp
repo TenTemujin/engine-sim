@@ -180,7 +180,10 @@ void ExhaustSystem::buildNetwork() {
 
     if (m_charger != nullptr && m_charger->getParameters().type == Charger::Type::Turbo) {
         np.turbine = m_charger;
-        pipe(0.15, collectorDiameter);
+        // About as wide as one pipe of the manifold, which keeps the pulses strong.
+        // What follows the turbine has the diameter of the collector.
+        const double inlet = (p.primaryDiameter > 0) ? 1.1 * p.primaryDiameter : collectorDiameter;
+        pipe(0.15, std::min(inlet, collectorDiameter));
     }
 
     // Down pipe, resonator, middle pipe, muffler and a tail

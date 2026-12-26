@@ -111,7 +111,7 @@ public node t2jz {
         name: "2JZ-GTE twin turbo [I6]",
         starter_torque: 200 * units.lb_ft,
         overrun_burble: 0.3,
-        idle_speed: 700 * units.rpm,
+        idle_speed: 800 * units.rpm,
         redline: 6000 * units.rpm,
         fuel: fuel(
             max_burning_efficiency: 1.0
@@ -226,7 +226,7 @@ public node t2jz {
         velocity_decay: 1.0,
         // Sizes estimated from the layout, the maker does not publish them
         primary_diameter: 42.0 * units.mm,
-        collector_diameter: 45.0 * units.mm,
+        collector_diameter: 60.0 * units.mm,
         resonator_length: 35.0 * units.cm,
         muffler_length: 55.0 * units.cm,
         muffler_diameter: 20.0 * units.cm,

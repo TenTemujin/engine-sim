@@ -173,7 +173,7 @@ void Charger::stepDisplacement(double dt) {
 
     // Every lobe hands over its own parcel of air
     m_phase = std::fmod(m_phase + m_params.lobes * m_speed * dt, 2 * constants::pi);
-    const double pulse = 1 + 0.25 * std::sin(m_phase) + 0.1 * std::sin(2 * m_phase);
+    const double pulse = 1 + 0.04 * std::sin(m_phase) + 0.015 * std::sin(2 * m_phase);   // twisted rotors, estimated
     m_flow = m_params.displacement * turns * AmbientDensity * volumetric * pulse;
 
     const double heating =
@@ -188,7 +188,8 @@ void Charger::stepDisplacement(double dt) {
 
     // Gears and bearings on top
     const double friction = 0.03 * m_params.displacement * AmbientPressure * turns;
-    m_power = m_params.count * (m_flow / pulse * Cp * heating + friction);
+    m_friction = m_params.count * friction;
+    m_power = m_params.count * m_flow / pulse * Cp * heating + m_friction;
     updateState();
 }
 
@@ -280,8 +281,8 @@ double Charger::getBlowOffArea() const {
 
 double Charger::getTonePressure() const {
     // A small share of the power gets out of the inlet as a tone
-    constexpr double share = 4E-7;
-    return std::sqrt(share * m_power * AmbientDensity * 343.0 / (4 * constants::pi));
+    constexpr double share = 4E-8;
+    return std::sqrt(share * (m_power - m_friction) * AmbientDensity * 343.0 / (4 * constants::pi));
 }
 
 double Charger::getToneFrequency() const {

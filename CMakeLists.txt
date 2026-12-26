@@ -338,6 +338,7 @@ add_executable(engine-sim-test
     test/function_test.cpp
     test/synthesizer_tests.cpp
     test/pipe_1d_tests.cpp
+    test/charger_tests.cpp
     test/exhaust_network_tests.cpp
 )
 
