@@ -1,6 +1,7 @@
 #ifndef ATG_ENGINE_SIM_ENGINE_SYNTHESIZER_H
 #define ATG_ENGINE_SIM_ENGINE_SYNTHESIZER_H
 
+#include <vector>
 #include "convolution_filter.h"
 #include "leveling_filter.h"
 #include "derivative_filter.h"
@@ -20,12 +21,17 @@ class Synthesizer {
         struct AudioParameters {
             float volume = 1.0f;
             float convolution = 1.0f;
+            // Sound that reaches the listener straight from the tailpipe, next to the
+            // response of the muffler and the room. 0 for sources that are no sound yet
+            float directSound = 0.0f;
+            // Level of the reflections of a dyno cell against the sound itself
+            float room = 0.0f;
             float dF_F_mix = 0.01f;
             float inputSampleNoise = 0.5f;
             float inputSampleNoiseFrequencyCutoff = 10000.0f;
             float airNoise = 1.0f;
             float airNoiseFrequencyCutoff = 2000.0f;
-            float levelerTarget = 30000.0f;
+            float levelerTarget = 15000.0f;
             float levelerMaxGain = 1.9f;
             float levelerMinGain = 0.00001f;
         };
@@ -67,6 +73,7 @@ class Synthesizer {
         void startAudioRenderingThread();
         void endAudioRenderingThread();
         void destroy();
+        void initializeRoom();
 
         int readAudioOutput(int samples, int16_t *buffer);
 
@@ -79,6 +86,8 @@ class Synthesizer {
         void renderAudio();
 
         double getLatency() const;
+        // Gets every sample before it is rounded and clipped, for recordings
+        void setRecording(std::vector<float> *recording) { m_recording = recording; }
 
         int inputDelta(int s1, int s0) const;
         double inputDistance(double s1, double s0) const;
@@ -95,6 +104,11 @@ class Synthesizer {
     //protected:
         ButterworthLowPassFilter<float> m_antialiasing;
         LevelingFilter m_levelingFilter;
+        ConvolutionFilter m_room;
+        std::vector<float> *m_recording = nullptr;
+        float m_ground[128] = {};
+        int m_groundIndex = 0;
+        float m_dryGain = 1.0f;
         InputChannel *m_inputChannels;
         AudioParameters m_audioParameters;
         int m_inputChannelCount;

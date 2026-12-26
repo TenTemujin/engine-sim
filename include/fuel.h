@@ -14,7 +14,7 @@ class Fuel {
             double molecularMass =
                 units::mass(100.0, units::g);
             double energyDensity =
-                units::energy(48.1, units::kJ) / units::mass(1.0, units::g);
+                units::energy(44.0, units::kJ) / units::mass(1.0, units::g);
             double density =
                 units::mass(0.755, units::kg) / units::volume(1.0, units::L);
             double molecularAfr = 25 / 2.0;
@@ -46,8 +46,13 @@ class Fuel {
             double T,
             double P,
             double firingPressure,
-            double motoringPressure) const;
-        virtual double laminarBurningVelocity(double molecularAfr, double T, double P) const;
+            double motoringPressure,
+            double residualFraction = 0.0) const;
+        virtual double laminarBurningVelocity(
+            double molecularAfr,
+            double T,
+            double P,
+            double residualFraction = 0.0) const;
 
         double getMolecularAfr() const { return m_molecularAfr; }
 

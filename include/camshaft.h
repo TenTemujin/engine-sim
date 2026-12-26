@@ -16,6 +16,10 @@ class Camshaft : public Part {
             // Camshaft advance in camshaft degrees
             double advance = 0;
 
+            // Variable timing: how far the phaser moves the camshaft at idle, in
+            // crankshaft degrees. Negative is later, 0 is a fixed camshaft.
+            double idleAdvance = 0;
+
             // Corresponding crankshaft
             Crankshaft *crankshaft;
 
@@ -43,6 +47,9 @@ class Camshaft : public Part {
 
         Function *getLobeProfile() const { return m_lobeProfile; }
         double getAdvance() const { return m_advance; }
+        // Moves the phaser towards its idle position (1) or the base timing (0)
+        void updatePhase(double idlePosition, double dt);
+        double getPhase() const { return m_phase; }
         double getBaseRadius() const { return m_baseRadius; }
 
     private:
@@ -50,6 +57,7 @@ class Camshaft : public Part {
         Function *m_lobeProfile;
         double *m_lobeAngles;
         double m_advance;
+        double m_idleAdvance = 0, m_phase = 0;
         double m_baseRadius;
         int m_lobes;
 };

@@ -38,8 +38,14 @@ class IgnitionModule : public Part {
         void resetIgnitionEvents();
 
         double getTimingAdvance();
+        double getRevLimit() const { return m_revLimit; }
 
         bool m_enabled;
+        double m_timingTrim = 0.0; // Added to the timing curve, positive is advance
+        // The rev limiter leaves the spark alone, somebody else cuts the fuel
+        bool m_limitWithFuel = false;
+        double m_overrunTrim = 0.0;    // The same, late spark for a burble
+        double m_idleTrim = 0.0;   // The same, set by the idle control
 
     protected:
         SparkPlug *getPlug(int i);

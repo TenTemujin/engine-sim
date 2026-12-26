@@ -48,6 +48,7 @@ public:
     int getFrameIterationCount() const { return m_steps; }
 
     Synthesizer &synthesizer() { return m_synthesizer; }
+    virtual Synthesizer::AudioParameters getInitialAudioParameters();
 
     Engine *getEngine() const { return m_engine; }
     Transmission *getTransmission() const { return m_transmission; }
@@ -84,6 +85,9 @@ protected:
     void initializeSynthesizer();
     virtual void simulateStep_();
     virtual void writeToSynthesizer() = 0;
+    virtual int getSoundChannelCount() const;
+    // Samples writeToSynthesizer() gives the synthesizer per simulation step
+    virtual int getSoundSamplesPerStep() const { return 1; }
 
     atg_scs::RigidBodySystem *m_system;
 

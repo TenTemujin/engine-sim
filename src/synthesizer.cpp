@@ -1,10 +1,13 @@
 #include "../include/synthesizer.h"
 
 #include "../include/utilities.h"
-#include "../include/delta.h"
+#include "../include/constants.h"
 
+#include <algorithm>
+#include <random>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 
 #undef min
 #undef max
@@ -15,6 +18,9 @@ Synthesizer::Synthesizer() {
     m_inputBufferSize = 0;
     m_inputWriteOffset = 0.0;
     m_inputSamplesRead = 0;
+    // read by Simulator::startFrame before the audio side first sets it (renderAudio); left uninitialized, the first
+    // frame's step count came from whatever the heap held, so a run depended on what the process had done before
+    m_latency = 0;
 
     m_audioBufferSize = 0;
 
@@ -77,9 +83,43 @@ void Synthesizer::initialize(const Parameters &p) {
     m_levelingFilter.p_maxLevel = m_audioParameters.levelerMaxGain;
     m_levelingFilter.p_minLevel = m_audioParameters.levelerMinGain;
     m_antialiasing.setCutoffFrequency(m_audioSampleRate * 0.45f, m_audioSampleRate);
+    initializeRoom();
 
     for (int i = 0; i < m_audioBufferSize; ++i) {
         m_audioBuffer.write(0);
+    }
+}
+
+// Reflections of a room of 9 x 5 x 3.5 m with hard walls: the first ones come
+// from single walls, then more and more of them blur into a tail that loses its
+// high frequencies first
+void Synthesizer::initializeRoom() {
+    constexpr double reverberationTime = 0.55, length = 0.4, c = 343.0;
+    const int samples = static_cast<int>(length * m_audioSampleRate);
+    m_room.initialize(samples);
+    float *response = m_room.getImpulseResponse();
+    std::fill_n(response, samples, 0.0f);
+
+    std::minstd_rand generator(7);
+    std::uniform_real_distribution<double> white(-1.0, 1.0);
+    double filtered = 0, energy = 0;
+    for (int i = 0; i < samples; ++i) {
+        const double t = i / m_audioSampleRate;
+        const double cutoff = 1500 + 4500 * std::exp(-t / 0.08);
+        const double alpha = 1 - std::exp(-2 * constants::pi * cutoff / m_audioSampleRate);
+        filtered += alpha * (white(generator) - filtered);
+        const double onset = 1 - std::exp(-t / 0.012);
+        response[i] = static_cast<float>(filtered * onset * std::exp(-6.91 * t / reverberationTime));
+        energy += response[i] * response[i];
+    }
+
+    for (int i = 0; i < samples; ++i) response[i] /= static_cast<float>(std::sqrt(energy));
+
+    // Extra path of the first reflections in m, and their strength
+    constexpr double paths[][2] = {
+        { 1.6, 0.45 }, { 3.1, 0.35 }, { 4.4, -0.3 }, { 5.9, 0.27 }, { 7.7, 0.22 }, { 10.3, -0.18 } };
+    for (const auto &path : paths) {
+        response[static_cast<int>(path[0] / c * m_audioSampleRate)] += static_cast<float>(path[1]);
     }
 }
 
@@ -98,10 +138,16 @@ void Synthesizer::initializeImpulseResponse(
 
     const unsigned int sampleCount = std::min(10000U, clippedLength);
     m_filters[index].convolution.initialize(sampleCount);
+    double energy = 0;
     for (unsigned int i = 0; i < sampleCount; ++i) {
         m_filters[index].convolution.getImpulseResponse()[i] =
             volume * impulseResponse[i] / INT16_MAX;
+        energy += std::pow(m_filters[index].convolution.getImpulseResponse()[i], 2);
     }
+
+    // Channels without a response get the same broadband gain, so that the
+    // balance between the sources is that of the simulation
+    m_dryGain = static_cast<float>(std::sqrt(energy));
 }
 
 void Synthesizer::startAudioRenderingThread() {
@@ -123,9 +169,11 @@ void Synthesizer::endAudioRenderingThread() {
 
 void Synthesizer::destroy() {
     m_audioBuffer.destroy();
+    m_room.destroy();
 
     for (int i = 0; i < m_inputChannelCount; ++i) {
         m_inputChannels[i].data.destroy();
+        delete[] m_inputChannels[i].transferBuffer;
         m_filters[i].convolution.destroy();
     }
 
@@ -275,6 +323,14 @@ void Synthesizer::setInputSampleRate(double sampleRate) {
     if (sampleRate != m_inputSampleRate) {
         std::lock_guard<std::mutex> lock(m_lock0);
         m_inputSampleRate = sampleRate;
+
+        // Keep everything the simulation can represent, reject the images of
+        // its sample rate
+        for (int i = 0; i < m_inputChannelCount; ++i) {
+            m_filters[i].antialiasing.setCutoffFrequency(
+                static_cast<float>(std::min(0.4 * sampleRate, 0.45 * m_audioSampleRate)),
+                m_audioSampleRate);
+        }
     }
 }
 
@@ -282,6 +338,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
     const float airNoise = m_audioParameters.airNoise;
     const float dF_F_mix = m_audioParameters.dF_F_mix;
     const float convAmount = m_audioParameters.convolution;
+    const float directAmount = m_audioParameters.directSound;
 
     float signal = 0;
     for (int i = 0; i < m_inputChannelCount; ++i) {
@@ -297,7 +354,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
 
         const float noise = 2.0 * ((double)rand() / RAND_MAX) - 1.0;
         const float r =
-            m_filters->airNoiseLowPass.fast_f(noise);
+            m_filters[i].airNoiseLowPass.fast_f(noise);
         const float r_mixed =
             airNoise * r + (1 - airNoise);
 
@@ -308,17 +365,33 @@ int16_t Synthesizer::renderAudio(int inputSample) {
             v_in = 0;
         }
 
-        const float v =
-            convAmount * m_filters[i].convolution.f(v_in)
-            + (1 - convAmount) * v_in;
+        const float v = (convAmount > 0 && m_filters[i].convolution.getSampleCount() > 0)
+            ? convAmount * (m_filters[i].convolution.f(v_in) + directAmount * m_dryGain * v_in)
+                + (1 - convAmount) * v_in
+            : (convAmount * m_dryGain + (1 - convAmount)) * v_in;
 
         signal += v;
+    }
+
+    if (m_audioParameters.room > 0) {
+        // The floor sends the low frequencies back in step
+        constexpr double groundPath = 0.25, groundReflection = 0.85;     // m
+        const int delay = static_cast<int>(groundPath / 343.0 * m_audioSampleRate);
+        const float direct = signal;
+        signal += static_cast<float>(groundReflection) * m_ground[(m_groundIndex + 128 - delay) % 128];
+        m_ground[m_groundIndex] = direct;
+        m_groundIndex = (m_groundIndex + 1) % 128;
+
+        signal += m_audioParameters.room * m_room.f(signal);
     }
 
     signal = m_antialiasing.fast_f(signal);
 
     m_levelingFilter.p_target = m_audioParameters.levelerTarget;
+    m_levelingFilter.p_maxLevel = m_audioParameters.levelerMaxGain;
+    m_levelingFilter.p_minLevel = m_audioParameters.levelerMinGain;
     const float v_leveled = m_levelingFilter.f(signal) * m_audioParameters.volume;
+    if (m_recording != nullptr) m_recording->push_back(v_leveled);
     int r_int = std::lround(v_leveled);
     if (r_int > INT16_MAX) {
         r_int = INT16_MAX;

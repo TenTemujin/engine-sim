@@ -481,11 +481,7 @@ void EngineSimApplication::loadEngine(
 
     m_simulator->setSimulationFrequency(engine->getSimulationFrequency());
 
-    Synthesizer::AudioParameters audioParams = m_simulator->synthesizer().getAudioParameters();
-    audioParams.inputSampleNoise = static_cast<float>(engine->getInitialJitter());
-    audioParams.airNoise = static_cast<float>(engine->getInitialNoise());
-    audioParams.dF_F_mix = static_cast<float>(engine->getInitialHighFrequencyGain());
-    m_simulator->synthesizer().setAudioParameters(audioParams);
+    m_simulator->synthesizer().setAudioParameters(m_simulator->getInitialAudioParameters());
 
     for (int i = 0; i < engine->getExhaustSystemCount(); ++i) {
         ImpulseResponse *response = engine->getExhaustSystem(i)->getImpulseResponse();
