@@ -53,6 +53,7 @@ namespace es_script {
                 &m_valvetrain,
                 InputTarget::Type::Object);
             addInput("chamber_volume", &m_parameters.CombustionChamberVolume);
+            addInput("turbulence", &m_parameters.Turbulence);
             addInput("flip_display", &m_parameters.FlipDisplay);
             addInput("intake_runner_volume", &m_parameters.IntakeRunnerVolume);
             addInput("intake_runner_cross_section_area", &m_parameters.IntakeRunnerCrossSectionArea);

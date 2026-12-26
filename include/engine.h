@@ -26,6 +26,7 @@ class Engine : public Part {
             int cylinderBanks;
             int cylinderCount;
             int crankshaftCount;
+            bool directInjection = false;
             bool fuelInjection = false; // false is a carburettor: mixture from the throttle on
             double overrunBurble = 0.0; // share of the cycles that still get fuel after a lift
             double idleSpeed = 0.0;     // 0 leaves the throttle stop as it is
@@ -71,7 +72,9 @@ class Engine : public Part {
         double getIdleSpeed() const { return m_idleSpeed; }
         double m_idleSpeed = 0.0;
         bool m_fuelInjection = false;
+        bool m_directInjection = false;
         bool hasFuelInjection() const { return m_fuelInjection; }
+        bool hasDirectInjection() const { return m_directInjection; }
         virtual double getIntakeFlowRate() const;
         virtual void update(double dt);
 

@@ -120,6 +120,7 @@ public node f136_v8 {
         starter_torque: 200 * units.lb_ft,
         starter_speed: 200 * units.rpm,
         overrun_burble: 0.3,
+        direct_injection: true,
         idle_speed: 900 * units.rpm,
         redline: 9000 * units.rpm,
         throttle_gamma: 2.0,
@@ -159,7 +160,7 @@ public node f136_v8 {
         throw: stroke / 2,
         flywheel_mass: flywheel_mass,
         mass: crank_mass,
-        friction_torque: 20.0 * units.lb_ft,
+        friction_torque: 0.0 * units.lb_ft,
         moment_of_inertia:
             crank_moment + flywheel_moment + other_moment,
         position_x: 0.0,
@@ -199,9 +200,9 @@ public node f136_v8 {
     intake intake(
         plenum_volume: 5.0 * units.L,
         plenum_cross_section_area: 20.0 * units.cm2,
-        intake_flow_rate: k_carb(700.0),
+        intake_flow_rate: k_carb(2000.0),
         runner_flow_rate: k_carb(100.0),
-        runner_length: 250.0 * units.mm,
+        runner_length: 300.0 * units.mm,
         idle_flow_rate: k_carb(0.0),
         idle_throttle_plate_position: 0.995,
         velocity_decay: 0.5
@@ -209,12 +210,12 @@ public node f136_v8 {
 
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
-        primary_tube_length: 50.0 * units.cm,
+        primary_tube_length: 80.0 * units.cm,
         primary_flow_rate: k_carb(600.0),
         velocity_decay: 0.5,
         // Sizes estimated from the layout, the maker does not publish them
-        primary_diameter: 45.0 * units.mm,
-        collector_diameter: 63.0 * units.mm,
+        primary_diameter: 49.0 * units.mm,
+        collector_diameter: 70.0 * units.mm,
         muffler_length: 45.0 * units.cm,
         muffler_diameter: 20.0 * units.cm,
         muffler_packing: 0.35,
@@ -378,11 +379,11 @@ public node f136_v8 {
         .add_sample(1000 * units.rpm, 12 * units.deg)
         .add_sample(2000 * units.rpm, 20 * units.deg)
         .add_sample(3000 * units.rpm, 30 * units.deg)
-        .add_sample(4000 * units.rpm, 40 * units.deg)
-        .add_sample(5000 * units.rpm, 40 * units.deg)
-        .add_sample(6000 * units.rpm, 40 * units.deg)
-        .add_sample(7000 * units.rpm, 40 * units.deg)
-        .add_sample(8000 * units.rpm, 40 * units.deg)
+        .add_sample(4000 * units.rpm, 33 * units.deg)
+        .add_sample(5000 * units.rpm, 34 * units.deg)
+        .add_sample(6000 * units.rpm, 34 * units.deg)
+        .add_sample(7000 * units.rpm, 34 * units.deg)
+        .add_sample(8000 * units.rpm, 34 * units.deg)
 
     ignition_module ignition_module(
         timing_curve: timing_curve,

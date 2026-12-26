@@ -77,6 +77,7 @@ private node _engine => __engine_sim__engine {
     input name [string];
     
     input fuel_injection [bool];
+    input direct_injection [bool];
     input overrun_burble [float];
     input idle_speed [float];
     input redline [float];
@@ -113,6 +114,8 @@ public node engine {
     input overrun_burble: 0.0;
     // One injector per intake port with a control unit, false is a carburettor
     input fuel_injection: true;
+    // The injectors spray into the cylinders instead of the ports
+    input direct_injection: false;
     input dyno_hold_step: 100 * units.rpm;
 
     input fuel: params.fuel;
@@ -138,6 +141,7 @@ public node engine {
             idle_speed: idle_speed,
             overrun_burble: overrun_burble,
             fuel_injection: fuel_injection,
+            direct_injection: direct_injection,
 
             fuel: fuel,
             throttle: throttle,
@@ -395,6 +399,7 @@ private node _cylinder_head => __engine_sim__cylinder_head {
     input intake_runner_cross_section_area [float];
     input exhaust_runner_volume [float];
     input exhaust_runner_cross_section_area [float];
+    input turbulence [float];
     input flip_display [bool];
     alias output __out [cylinder_head_channel];
 }
@@ -414,6 +419,9 @@ public node generic_cylinder_head {
     input exhaust_runner_volume: parameters.exhaust_runner_volume;
     input exhaust_runner_cross_section_area: parameters.exhaust_runner_cross_section_area;
 
+    // Of the charge, against a chamber with two valves. Tumble of a head with four
+    // valves and a pentroof makes the flame faster.
+    input turbulence: 1.0;
     input flip_display: parameters.flip_display;
 
     alias output __out [_cylinder_head]:
@@ -425,6 +433,7 @@ public node generic_cylinder_head {
             intake_runner_cross_section_area: intake_runner_cross_section_area,
             exhaust_runner_volume: exhaust_runner_volume,
             exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
+            turbulence: turbulence,
             flip_display: flip_display,
             valvetrain: valvetrain
         );

@@ -613,8 +613,27 @@ void PistonEngineSimulator::injectFuel(double dt) {
         in.cut = (m_overrunCut && !(burble && m_burbleChance(m_burbleGenerator) < m_engine->getOverrunBurble()))
             || limiterCut;
         in.cutEverySecond = softLimiter && speed > limit;
+        const bool burnt = chamber->m_flameEvent.burnedFraction > 0.95;
+        in.measuredLambda = (burnt && !m_overrunCut && !limiterCut) ? chamber->lastEventLambda() : 0.0;
 
         const double fuel = m_injectors[i].update(in);
+        if (m_engine->hasDirectInjection()) {
+            // Follows the air into the cylinder once the exhaust valve is shut
+            if (!m_injectors[i].fires() || head->exhaustValveLift(cylinder) > 5E-5) continue;
+            GasSystem &gas = chamber->m_system;
+            const double wanted =
+                gas.n_o2() / (in.lambda * m_engine->getFuel()->getMolecularAfr()) - gas.n_fuel();
+            if (in.valveLift <= 5E-5 || wanted <= 0) continue;
+
+            // The liquid takes its heat of evaporation from the charge
+            constexpr double evaporation = 35.0E3;      // J/mol
+            const double liquid = 0.5 * gas.degreesOfFreedom() * constants::R * units::celcius(40.0);
+            gas.gainN(wanted, liquid, { 1.0, 0.0, 0.0 });
+            gas.changeEnergy(-evaporation * wanted);
+            intake->m_totalFuelInjected += wanted;
+            continue;
+        }
+
         if (fuel <= 0) continue;
 
         GasSystem &port = chamber->m_intakeRunnerAndManifold;

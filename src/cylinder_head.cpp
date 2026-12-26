@@ -35,6 +35,7 @@ void CylinderHead::initialize(const Parameters &params) {
     m_exhaustPortFlow = params.ExhaustPortFlow;
     m_intakePortFlow = params.IntakePortFlow;
     m_combustionChamberVolume = params.CombustionChamberVolume;
+    m_turbulence = params.Turbulence;
     m_flipDisplay = params.FlipDisplay;
 
     m_intakeRunnerVolume = params.IntakeRunnerVolume;

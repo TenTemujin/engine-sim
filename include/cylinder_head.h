@@ -22,6 +22,9 @@ class CylinderHead : public Part {
 
             double CombustionChamberVolume;
 
+            // Turbulence of the charge against a chamber with two valves
+            double Turbulence = 1.0;
+
             double IntakeRunnerVolume;
             double IntakeRunnerCrossSectionArea;
             double ExhaustRunnerVolume;
@@ -45,6 +48,7 @@ class CylinderHead : public Part {
         void initialize(const Parameters &params);
         virtual void destroy();
 
+        double getTurbulence() const { return m_turbulence; }
         double intakeFlowRate(int cylinder) const;
         double exhaustFlowRate(int cylinder) const;
         double intakeValveLift(int cylinder) const;
@@ -92,6 +96,7 @@ class CylinderHead : public Part {
         double m_exhaustRunnerCrossSectionArea;
 
         double m_combustionChamberVolume;
+        double m_turbulence = 1.0;
         bool m_flipDisplay;
 };
 

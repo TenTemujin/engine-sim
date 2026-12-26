@@ -21,6 +21,7 @@ class FuelInjector {
             double manifoldPressure;    // Pa
             double throttle;            // 0 is closed, 1 open
             double lambda;              // wanted mixture
+            double measuredLambda;      // in the cylinder before the last spark, 0 if it is not known
             bool cut;                   // no new injection starts
             bool cutEverySecond;        // softer: only every other cycle
         };
@@ -34,6 +35,7 @@ class FuelInjector {
             const double cycle = 4 * constants::pi / std::fmax(redline, 1.0);
             m_flow = fuelFor(1.2 * reference(units::pressure(1.0, units::atm)), 0.8) / (0.8 * cycle);
             m_fillings.fill(0.8);
+            m_trims.fill(1.0);
             m_pressure = units::pressure(1.0, units::atm);
         }
 
@@ -56,9 +58,16 @@ class FuelInjector {
                 // What flows back and forth through the valve cancels out
                 filling += 0.3 * (clamp(m_air / expected, 0.1, 1.5) - filling);
                 m_air = 0;
+                // Some of the spray leaves through the exhaust valve during the overlap.
+                // The map of a real engine is calibrated for what stays. Idle is too
+                // rough to learn from.
+                if (m_range > 0 && in.measuredLambda > 0) {
+                    double &trim = m_trims[m_range];
+                    trim = clamp(trim * (1 + 0.1 * clamp(in.measuredLambda / in.lambda - 1, -0.5, 0.5)), 0.9, 1.4);
+                }
                 m_skip = !m_skip;
                 const bool cut = in.cut || (in.cutEverySecond && m_skip);
-                const double fuel = cut ? 0.0 : fuelFor(filling * expected, in.lambda);
+                const double fuel = cut ? 0.0 : m_trims[m_range] * fuelFor(filling * expected, in.lambda);
                 m_open = fuel / m_flow;
                 m_injecting = fuel > 0;
                 m_dose = fuel;
@@ -67,7 +76,7 @@ class FuelInjector {
             // The throttle may have opened since then. A second, short pulse makes
             // up for the air that comes on top, before and while the valve is open
             if (m_dose > 0 && in.valveLift > seated) {
-                const double needed = fuelFor(filling * reference(in.manifoldPressure), in.lambda);
+                const double needed = m_trims[m_range] * fuelFor(filling * reference(in.manifoldPressure), in.lambda);
                 if (needed > 1.1 * m_dose) {
                     m_open += (needed - m_dose) / m_flow;
                     m_dose = needed;
@@ -89,6 +98,7 @@ class FuelInjector {
 
         // Fresh charge against a cylinder full of outside air
         double load() const { return m_fillings[m_range] * m_pressure / units::pressure(1.0, units::atm); }
+        bool fires() const { return m_dose > 0; }       // this cycle is not cut
         bool opened() const { return m_injecting; }     // in the last step
 
     protected:
@@ -103,7 +113,7 @@ class FuelInjector {
         double m_displacement = 0, m_oxygenPerFuel = 12.5, m_flow = 0;
         static constexpr int Ranges = 6;
         static constexpr double s_rangeEnds[Ranges - 1] = { 0.005, 0.05, 0.15, 0.35, 0.65 };
-        std::array<double, Ranges> m_fillings {};
+        std::array<double, Ranges> m_fillings {}, m_trims {};
         int m_range = 0;
         double m_pressure = 0, m_air = 0;
         double m_dose = 0;      // mol, for this cycle

@@ -127,7 +127,7 @@ public node honda_vtec_i4 {
         throw: stroke / 2,
         flywheel_mass: 10 * units.lb,
         mass: 35.5 * units.lb,
-        friction_torque: 1.0 * units.lb_ft,
+        friction_torque: 0.0 * units.lb_ft,
         moment_of_inertia: 0.22986844776863666 * 0.5,
         position_x: 0.0,
         position_y: 0.0,

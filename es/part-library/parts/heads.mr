@@ -66,6 +66,8 @@ public node poppet_valve_head {
     input intake_port_length: 100.0 * units.mm;
     input exhaust_port_length: 70.0 * units.mm;
     input port_to_valve_area: 0.8;
+    // Tumble, estimated: 40% more turbulence with two intake valves
+    input turbulence: 0.6 + 0.4 * intake_valves;
     input intake_port_area:
         port_to_valve_area * intake_valves * circle_area(intake_valve_diameter / 2);
     input exhaust_port_area:
@@ -81,6 +83,7 @@ public node poppet_valve_head {
         exhaust_runner_cross_section_area: exhaust_port_area,
         intake_port_flow: valve_flow(intake_valve_diameter, intake_valves, intake_port_quality),
         exhaust_port_flow: valve_flow(exhaust_valve_diameter, exhaust_valves, exhaust_port_quality),
+        turbulence: turbulence,
         valvetrain: valvetrain,
         flip_display: flip_display
     )

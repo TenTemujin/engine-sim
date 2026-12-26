@@ -159,6 +159,7 @@ namespace es_script {
             addInput("dyno_hold_step", &m_parameters.dynoHoldStep);
             addInput("redline", &m_parameters.redline);
             addInput("fuel_injection", &m_parameters.fuelInjection);
+            addInput("direct_injection", &m_parameters.directInjection);
             addInput("overrun_burble", &m_parameters.overrunBurble);
             addInput("idle_speed", &m_parameters.idleSpeed);
             addInput("fuel", &m_fuel, InputTarget::Type::Object);

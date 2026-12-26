@@ -387,11 +387,11 @@ public node lr_gue_v10 {
     function timing_curve(4000 * units.rpm)
     timing_curve
         .add_sample(0000 * units.rpm, 12 * units.deg)
-        .add_sample(4000 * units.rpm, 40 * units.deg)
-        .add_sample(8000 * units.rpm, 40 * units.deg)
-        .add_sample(12000 * units.rpm, 40 * units.deg)
-        .add_sample(14000 * units.rpm, 40 * units.deg)
-        .add_sample(18000 * units.rpm, 40 * units.deg)
+        .add_sample(4000 * units.rpm, 33 * units.deg)
+        .add_sample(8000 * units.rpm, 34 * units.deg)
+        .add_sample(12000 * units.rpm, 34 * units.deg)
+        .add_sample(14000 * units.rpm, 34 * units.deg)
+        .add_sample(18000 * units.rpm, 34 * units.deg)
 
     ignition_module ignition_module(
         timing_curve: timing_curve,

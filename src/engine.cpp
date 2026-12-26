@@ -68,6 +68,7 @@ void Engine::initialize(const Parameters &params) {
     m_idleSpeed = params.idleSpeed;
     m_overrunBurble = params.overrunBurble;
     m_fuelInjection = params.fuelInjection;
+    m_directInjection = params.directInjection;
     m_redline = params.redline;
     m_name = params.name;
     m_throttle = params.throttle;

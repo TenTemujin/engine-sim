@@ -145,7 +145,7 @@ public node subaru_ej25 {
         throw: stroke / 2,
         flywheel_mass: flywheel_mass,
         mass: crank_mass,
-        friction_torque: 1.0 * units.lb_ft,
+        friction_torque: 0.0 * units.lb_ft,
         moment_of_inertia:
             crank_moment + flywheel_moment + other_moment,
         position_x: 0.0,
@@ -310,8 +310,8 @@ public node subaru_ej25 {
         .add_sample(0000 * units.rpm, 25 * units.deg)
         .add_sample(1000 * units.rpm, 25 * units.deg)
         .add_sample(2000 * units.rpm, 30 * units.deg)
-        .add_sample(3000 * units.rpm, 40 * units.deg)
-        .add_sample(4000 * units.rpm, 40 * units.deg)
+        .add_sample(3000 * units.rpm, 33 * units.deg)
+        .add_sample(4000 * units.rpm, 36 * units.deg)
 
     ignition_module ignition_module(
         timing_curve: timing_curve,

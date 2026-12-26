@@ -232,7 +232,7 @@ void CombustionChamber::ignite() {
             // Leftover gas is never mixed in evenly, which makes a light load rough
             + (residualFraction * m_cycleVariation(m_generator) + m_burnBias);
         m_flameEvent.turbulence =
-            (1 + variation)
+            (1 + variation) * m_head->getTurbulence()
             * m_meanPistonSpeedToTurbulence->sampleTriangle(calculateMeanPistonSpeed());
         m_flameEvent.lengthScale =
             0.2 * getVolume() / m_cylinderCrossSectionSurfaceArea;
@@ -496,8 +496,8 @@ void CombustionChamber::updateFlame(double dt) {
 
     // Eddies are squeezed together with the unburned gas
     const double squeeze = std::cbrt(rho_u / rho_ref);
-    // Calibrated once, for every engine: real chambers add squish and tumble to
-    // the turbulence of a plain disk
+    // Calibrated once, for every engine: real chambers add squish to the
+    // turbulence of a plain disk. Tumble comes from the head.
     const double u = 1.4 * flame.turbulence * squeeze;
     const double L = flame.lengthScale / squeeze;
     const double viscosity = 3.3E-7 * std::pow(T_u, 0.7) / rho_u;

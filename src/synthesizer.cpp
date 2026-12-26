@@ -376,7 +376,7 @@ int16_t Synthesizer::renderAudio(int inputSample) {
     if (m_audioParameters.room > 0) {
         // The floor sends the low frequencies back in step
         constexpr double groundPath = 0.25, groundReflection = 0.85;     // m
-        const int delay = static_cast<int>(groundPath / 343.0 * m_audioSampleRate);
+        const int delay = std::min(127, static_cast<int>(groundPath / 343.0 * m_audioSampleRate));
         const float direct = signal;
         signal += static_cast<float>(groundReflection) * m_ground[(m_groundIndex + 128 - delay) % 128];
         m_ground[m_groundIndex] = direct;
