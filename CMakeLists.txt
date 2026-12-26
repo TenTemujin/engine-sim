@@ -59,6 +59,7 @@ add_library(engine-sim STATIC
     src/direct_throttle_linkage.cpp
     src/dynamometer.cpp
     src/engine.cpp
+    src/exhaust_network.cpp
     src/exhaust_system.cpp
     src/feedback_comb_filter.cpp
     src/filter.cpp
@@ -70,10 +71,15 @@ add_library(engine-sim STATIC
     src/ignition_module.cpp
     src/impulse_response.cpp
     src/intake.cpp
+    src/intake_network.cpp
     src/jitter_filter.cpp
     src/leveling_filter.cpp
     src/low_pass_filter.cpp
     src/part.cpp
+    src/pipe_1d.cpp
+    src/impulse_solver.cpp
+    src/network_stepper.cpp
+    src/step_workers.cpp
     src/piston.cpp
     src/piston_engine_simulator.cpp
     src/simulator.cpp
@@ -103,6 +109,7 @@ add_library(engine-sim STATIC
     include/direct_throttle_linkage.h
     include/dynamometer.h
     include/engine.h
+    include/exhaust_network.h
     include/exhaust_system.h
     include/feedback_comb_filter.h
     include/filter.h
@@ -113,11 +120,17 @@ add_library(engine-sim STATIC
     include/governor.h
     include/ignition_module.h
     include/impulse_response.h
+    include/engine_noise.h
     include/intake.h
+    include/intake_network.h
     include/jitter_filter.h
     include/leveling_filter.h
     include/low_pass_filter.h
     include/part.h
+    include/pipe_1d.h
+    include/impulse_solver.h
+    include/network_stepper.h
+    include/step_workers.h
     include/piston.h
     include/piston_engine_simulator.h
     include/simulator.h
@@ -138,6 +151,22 @@ target_link_libraries(engine-sim
     simple-2d-constraint-solver
     csv-io
     delta-basic)
+
+option(ENGINE_SIM_PROFILE "Count the cycles spent in each part of a step" OFF)
+if (ENGINE_SIM_PROFILE)
+    add_compile_definitions(ENGINE_SIM_PROFILE)
+    target_compile_definitions(engine-sim PRIVATE ENGINE_SIM_PROFILE)
+endif ()
+
+# The gas dynamics have to keep up with real time. Needs a CPU from 2013 or later
+option(ENGINE_SIM_AVX2 "Build for processors with AVX2" ON)
+if (ENGINE_SIM_AVX2)
+    if (MSVC)
+        target_compile_options(engine-sim PRIVATE /arch:AVX2 $<$<CONFIG:Release>:/Ob3>)
+    else ()
+        target_compile_options(engine-sim PRIVATE -mavx2 -mfma)
+    endif ()
+endif ()
 
 target_include_directories(engine-sim
     PUBLIC dependencies/submodules)
@@ -301,6 +330,16 @@ target_include_directories(engine-sim-app
 
 add_subdirectory(dependencies)
 
+if (PIRANHA_ENABLED)
+    # Headless dynamometer, used to compare torque curves between changes
+    add_executable(engine-sim-dyno
+        tools/dyno_bench.cpp)
+
+    target_link_libraries(engine-sim-dyno
+        engine-sim
+        engine-sim-script-interpreter)
+endif (PIRANHA_ENABLED)
+
 # GTEST
 
 enable_testing()
@@ -310,6 +349,8 @@ add_executable(engine-sim-test
     test/gas_system_tests.cpp
     test/function_test.cpp
     test/synthesizer_tests.cpp
+    test/pipe_1d_tests.cpp
+    test/exhaust_network_tests.cpp
 )
 
 target_link_libraries(engine-sim-test
@@ -319,3 +360,7 @@ target_link_libraries(engine-sim-test
 
 include(GoogleTest)
 gtest_discover_tests(engine-sim-test)
+
+if (ENGINE_SIM_AVX2 AND MSVC)
+    target_compile_options(simple-2d-constraint-solver PRIVATE /arch:AVX2)
+endif ()
