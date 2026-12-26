@@ -19,52 +19,23 @@ private node wires {
 private node f136_head {
     input intake_camshaft;
     input exhaust_camshaft;
-    input chamber_volume: 90 * units.cc;
-    input intake_runner_volume: 149.6 * units.cc;
-    input intake_runner_cross_section_area: 2.2 * units.inch * 2.2 * units.inch;
-    input exhaust_runner_volume: 50.0 * units.cc;
-    input exhaust_runner_cross_section_area: 1.75 * units.inch * 1.75 * units.inch;
+    input chamber_volume: 48.9 * units.cc; // 12.5:1, as the F136 FB
+    // Valve size not published, estimated from the bore
+    input intake_valve_diameter: 37.0 * units.mm;
+    input exhaust_valve_diameter: 31.5 * units.mm;
 
     input flow_attenuation: 1.0;
-    input lift_scale: 1.0;
     input flip_display: false;
     alias output __out: head;
 
-    function intake_flow(50 * units.thou)
-    intake_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 58 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 103 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 156 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 214 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 249 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 268 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 280 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 280 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 281 * flow_attenuation)
-
-    function exhaust_flow(50 * units.thou)
-    exhaust_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 37 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 72 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 113 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 196 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 222 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 235 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 245 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 246 * flow_attenuation)
-
-    generic_cylinder_head head(
+    poppet_valve_head head(
         chamber_volume: chamber_volume,
-        intake_runner_volume: intake_runner_volume,
-        intake_runner_cross_section_area: intake_runner_cross_section_area,
-        exhaust_runner_volume: exhaust_runner_volume,
-        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
-
-        intake_port_flow: intake_flow,
-        exhaust_port_flow: exhaust_flow,
+        intake_valve_diameter: intake_valve_diameter,
+        exhaust_valve_diameter: exhaust_valve_diameter,
+        intake_valves: 2,
+        exhaust_valves: 2,
+        intake_port_quality: flow_attenuation,
+        exhaust_port_quality: flow_attenuation,
         valvetrain: standard_valvetrain(
             intake_camshaft: intake_camshaft,
             exhaust_camshaft: exhaust_camshaft
@@ -94,10 +65,10 @@ private node f136_camshaft {
         base_radius: base_radius
     )
 
-    camshaft _intake_cam_0(params, lobe_profile: intake_lobe_profile)
-    camshaft _exhaust_cam_0(params, lobe_profile: exhaust_lobe_profile)
-    camshaft _intake_cam_1(params, lobe_profile: intake_lobe_profile)
-    camshaft _exhaust_cam_1(params, lobe_profile: exhaust_lobe_profile)
+    camshaft _intake_cam_0(params, idle_advance: -30.0 * units.deg, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_0(params, idle_advance: 15.0 * units.deg, lobe_profile: exhaust_lobe_profile)
+    camshaft _intake_cam_1(params, idle_advance: -30.0 * units.deg, lobe_profile: intake_lobe_profile)
+    camshaft _exhaust_cam_1(params, idle_advance: 15.0 * units.deg, lobe_profile: exhaust_lobe_profile)
 
     label rot(90 * units.deg)
     label rot360(360 * units.deg)
@@ -148,6 +119,8 @@ public node f136_v8 {
         name: "Ferrari F136",
         starter_torque: 200 * units.lb_ft,
         starter_speed: 200 * units.rpm,
+        overrun_burble: 0.3,
+        idle_speed: 900 * units.rpm,
         redline: 9000 * units.rpm,
         throttle_gamma: 2.0,
         fuel: fuel(
@@ -224,11 +197,11 @@ public node f136_v8 {
     )
 
     intake intake(
-        plenum_volume: 1.325 * units.L,
+        plenum_volume: 5.0 * units.L,
         plenum_cross_section_area: 20.0 * units.cm2,
         intake_flow_rate: k_carb(700.0),
         runner_flow_rate: k_carb(100.0),
-        runner_length: 12.0 * units.inch,
+        runner_length: 250.0 * units.mm,
         idle_flow_rate: k_carb(0.0),
         idle_throttle_plate_position: 0.995,
         velocity_decay: 0.5
@@ -236,22 +209,30 @@ public node f136_v8 {
 
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
-        primary_tube_length: 29.0 * units.inch,
+        primary_tube_length: 50.0 * units.cm,
         primary_flow_rate: k_carb(600.0),
-        velocity_decay: 0.5
+        velocity_decay: 0.5,
+        // Sizes estimated from the layout, the maker does not publish them
+        primary_diameter: 45.0 * units.mm,
+        collector_diameter: 63.0 * units.mm,
+        muffler_length: 45.0 * units.cm,
+        muffler_diameter: 20.0 * units.cm,
+        muffler_packing: 0.35,
+        manifold_thickness: 1.2 * units.mm,
+        wall_thickness: 1.2 * units.mm
     )
 
     exhaust_system exhaust0(
         es_params,
         audio_volume: 2.0 * 0.1,
-        length: 100 * units.inch,
+        length: 1.60 * units.m,
         impulse_response: ir_lib.mild_exhaust_0_reverb
 
     )
     exhaust_system exhaust1(
         es_params,
         audio_volume: 2.0 * 0.09,
-        length: 100 * units.inch,
+        length: 1.60 * units.m,
         impulse_response: ir_lib.mild_exhaust_0_reverb
     )
 
@@ -366,17 +347,18 @@ public node f136_v8 {
 
     engine.add_crankshaft(c0)
 
+    // Cam data not published, estimated
     harmonic_cam_lobe intake_lobe(
-        duration_at_50_thou: 230 * units.deg,
-        gamma: 0.9,
-        lift: 551 * units.thou,
+        duration_at_50_thou: 235 * units.deg,
+        gamma: 0.72,
+        lift: 11.0 * units.mm,
         steps: 256
     )
 
     harmonic_cam_lobe exhaust_lobe(
-        duration_at_50_thou: 230 * units.deg,
-        gamma: 0.9,
-        lift: 551 * units.thou,
+        duration_at_50_thou: 228 * units.deg,
+        gamma: 0.72,
+        lift: 10.5 * units.mm,
         steps: 256
     )
 
@@ -385,8 +367,8 @@ public node f136_v8 {
 
         intake_lobe_profile: intake_lobe,
         exhaust_lobe_profile: exhaust_lobe,
-        intake_lobe_center: 116 * units.deg,
-        exhaust_lobe_center: 116 * units.deg,
+        intake_lobe_center: 108 * units.deg,
+        exhaust_lobe_center: 110 * units.deg,
         base_radius: 1.0 * units.inch
     )
 

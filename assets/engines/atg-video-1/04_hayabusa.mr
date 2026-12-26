@@ -15,54 +15,27 @@ private node wires {
 private node hayabusa_head {
     input intake_camshaft;
     input exhaust_camshaft;
-    input chamber_volume: 19.2 * units.cc;
-    input intake_runner_volume: 149.6 * units.cc;
-    input intake_runner_cross_section_area: 10.0 * units.cm2 * 2.0;
-    input exhaust_runner_volume: 50.0 * units.cc;
-    input exhaust_runner_cross_section_area: 15.0 * units.cm2 * 2.0;
+    input chamber_volume: 29.1 * units.cc; // 12.5:1
+    // Suzuki GSX1300R, 2008
+    input intake_valve_diameter: 33.0 * units.mm;
+    input exhaust_valve_diameter: 27.5 * units.mm;
 
     input flow_attenuation: 1.0;
-    input lift_scale: 1.0;
     input flip_display: false;
     alias output __out: head;
 
-    function intake_flow(50 * units.thou)
-    intake_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 40 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 80 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 125 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 160 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 190 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 210 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 225 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 230 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 240 * flow_attenuation)
-
-    function exhaust_flow(50 * units.thou)
-    exhaust_flow
-        .add_flow_sample(0 * lift_scale, 0 * flow_attenuation)
-        .add_flow_sample(50 * lift_scale, 30 * flow_attenuation)
-        .add_flow_sample(100 * lift_scale, 70 * flow_attenuation)
-        .add_flow_sample(150 * lift_scale, 100 * flow_attenuation)
-        .add_flow_sample(200 * lift_scale, 125 * flow_attenuation)
-        .add_flow_sample(250 * lift_scale, 140 * flow_attenuation)
-        .add_flow_sample(300 * lift_scale, 150 * flow_attenuation)
-        .add_flow_sample(350 * lift_scale, 160 * flow_attenuation)
-        .add_flow_sample(400 * lift_scale, 165 * flow_attenuation)
-        .add_flow_sample(450 * lift_scale, 170 * flow_attenuation)
-
-    cylinder_head head(
+    poppet_valve_head head(
         chamber_volume: chamber_volume,
-        intake_runner_volume: intake_runner_volume,
-        intake_runner_cross_section_area: intake_runner_cross_section_area,
-        exhaust_runner_volume: exhaust_runner_volume,
-        exhaust_runner_cross_section_area: exhaust_runner_cross_section_area,
-
-        intake_port_flow: intake_flow,
-        exhaust_port_flow: exhaust_flow,
-        intake_camshaft: intake_camshaft,
-        exhaust_camshaft: exhaust_camshaft,
+        intake_valve_diameter: intake_valve_diameter,
+        exhaust_valve_diameter: exhaust_valve_diameter,
+        intake_valves: 2,
+        exhaust_valves: 2,
+        intake_port_quality: flow_attenuation,
+        exhaust_port_quality: flow_attenuation,
+        valvetrain: standard_valvetrain(
+            intake_camshaft: intake_camshaft,
+            exhaust_camshaft: exhaust_camshaft
+        ),
         flip_display: flip_display
     )
 }
@@ -110,6 +83,7 @@ public node hayabusa_i4 {
         name: "Suzuki Hayabusa I4",
         starter_torque: 70 * units.lb_ft,
         starter_speed: 500 * units.rpm,
+        idle_speed: 1150 * units.rpm,
         redline: 11000 * units.rpm,
         fuel: fuel(
             max_turbulence_effect: 5.5,
@@ -179,20 +153,30 @@ public node hayabusa_i4 {
 
     exhaust_system_parameters es_params(
         outlet_flow_rate: k_carb(1000.0),
-        primary_tube_length: 40.0 * units.inch,
+        primary_tube_length: 45.0 * units.cm,
         primary_flow_rate: k_carb(500.0),
         velocity_decay: 1.0,
-        volume: 10.0 * units.L
+        volume: 10.0 * units.L,
+        // Sizes estimated from the layout, the maker does not publish them
+        primary_diameter: 40.0 * units.mm,
+        collector_diameter: 54.0 * units.mm,
+        muffler_length: 45.0 * units.cm,
+        muffler_diameter: 13.0 * units.cm,
+        muffler_packing: 0.8,
+        manifold_thickness: 1.0 * units.mm,
+        wall_thickness: 1.0 * units.mm
     )
 
     exhaust_system exhaust0(
         es_params,
+        length: 1.30 * units.m,
         audio_volume: 1.0 * 0.25,
         impulse_response: ir_lib.minimal_muffling_03
     )
 
     exhaust_system exhaust1(
         es_params,
+        length: 1.30 * units.m,
         audio_volume: 2.0 * 0.25,
         impulse_response: ir_lib.minimal_muffling_03
     )
@@ -246,17 +230,18 @@ public node hayabusa_i4 {
 
     engine.add_crankshaft(c0)
 
+    // Suzuki GSX1300R, 2008: lift and duration, the latter at 1 mm
     harmonic_cam_lobe intake_lobe(
-        duration_at_50_thou: 240 * units.deg,
-        gamma: 1.2,
-        lift: 345 * units.thou,
+        duration_at_50_thou: 226 * units.deg,
+        gamma: 0.7,
+        lift: 9.0 * units.mm,
         steps: 100
     )
 
     harmonic_cam_lobe exhaust_lobe(
-        duration_at_50_thou: 220 * units.deg,
-        gamma: 1.2,
-        lift: 294 * units.thou,
+        duration_at_50_thou: 217 * units.deg,
+        gamma: 0.7,
+        lift: 8.6 * units.mm,
         steps: 100
     )
 
@@ -265,7 +250,7 @@ public node hayabusa_i4 {
         intake_lobe_profile: intake_lobe,
         exhaust_lobe_profile: exhaust_lobe,
         intake_lobe_center: 105 * units.deg,
-        exhaust_lobe_center: 100 * units.deg,
+        exhaust_lobe_center: 108 * units.deg,
         base_radius: 500 * units.thou
     )
 

@@ -51,12 +51,12 @@ private node turbulence_to_flame_speed_ratio_default {
 public node fuel => __engine_sim__fuel {
     input name [string]: "Gasoline [Default]";
     input molecular_mass [float]: 100 * units.g;
-    input energy_density [float]: 48.1 * units.kJ / units.g;
+    input energy_density [float]: 44.0 * units.kJ / units.g;
     input density [float]: 0.755 * units.kg / units.L;
     input molecular_afr [float]: 25 / 2.0;
     input turbulence_to_flame_speed_ratio [function]:
         turbulence_to_flame_speed_ratio_default();
-    input max_burning_efficiency [float]: 0.8;
+    input max_burning_efficiency [float]: 0.97;
     input burning_efficiency_randomness [float]: 0.5;
     input low_efficiency_attenuation [float]: 0.6;
     input max_turbulence_effect [float]: 2.0;
@@ -76,6 +76,9 @@ public node engine_parameters {
 private node _engine => __engine_sim__engine {
     input name [string];
     
+    input fuel_injection [bool];
+    input overrun_burble [float];
+    input idle_speed [float];
     input redline [float];
     input starter_speed [float];
     input starter_torque [float];
@@ -103,6 +106,13 @@ public node engine {
     input starter_torque: params.starter_torque;
     input dyno_min_speed: 1000 * units.rpm;
     input dyno_max_speed: redline;
+    // Speed the idle control holds with a closed throttle, 0 turns it off
+    input idle_speed: 850 * units.rpm;
+    // Sporty engine maps crackle after a lift: share of the cycles that still get
+    // fuel, 0 cuts it all like an ordinary car
+    input overrun_burble: 0.0;
+    // One injector per intake port with a control unit, false is a carburettor
+    input fuel_injection: true;
     input dyno_hold_step: 100 * units.rpm;
 
     input fuel: params.fuel;
@@ -125,6 +135,9 @@ public node engine {
             dyno_min_speed: dyno_min_speed,
             dyno_max_speed: dyno_max_speed,
             dyno_hold_step: dyno_hold_step,
+            idle_speed: idle_speed,
+            overrun_burble: overrun_burble,
+            fuel_injection: fuel_injection,
 
             fuel: fuel,
             throttle: throttle,
@@ -456,12 +469,16 @@ public node cylinder_head {
 // Camshaft
 public node camshaft_parameters {
     input advance: 0.0;
+    // Variable timing: shift at idle, negative is later. The base timing is that
+    // of full power.
+    input idle_advance: 0.0;
     input base_radius: 0.0;
     input lobe_profile: function();
 }
 
 private node _camshaft => __engine_sim__camshaft {
     input advance [float];
+    input idle_advance [float];
     input base_radius [float];
     input lobe_profile [function];
     alias output __out [camshaft_channel];
@@ -470,11 +487,13 @@ private node _camshaft => __engine_sim__camshaft {
 public node camshaft {
     input parameters: camshaft_parameters();
     input advance: parameters.advance;
+    input idle_advance: parameters.idle_advance;
     input base_radius: parameters.base_radius;
     input lobe_profile: parameters.lobe_profile;
     alias output __out [_camshaft]:
         _camshaft(
             advance: advance,
+            idle_advance: idle_advance,
             base_radius: base_radius,
             lobe_profile: lobe_profile
         );
@@ -492,6 +511,11 @@ public node intake_parameters {
     input runner_length: 4.0 * units.inch;
     input runner_flow_rate: k_carb(200.0);
     input velocity_decay: 0.25;
+    // Duct between the open air and the throttle, 0 length = lumped model
+    input duct_length: 40.0 * units.cm;
+    // 0 = fitted to intake_flow_rate
+    input duct_diameter: 0.0;
+    input pipe_cell_size: 5.0 * units.cm;
 }
 
 private node _intake => __engine_sim__intake {
@@ -505,6 +529,9 @@ private node _intake => __engine_sim__intake {
     input throttle_gamma [float];
     input runner_length [float];
     input velocity_decay [float];
+    input duct_length [float];
+    input duct_diameter [float];
+    input pipe_cell_size [float];
     alias output __out [intake_channel];
 }
 
@@ -520,6 +547,9 @@ public node intake {
     input throttle_gamma: parameters.throttle_gamma;
     input runner_length: parameters.runner_length;
     input velocity_decay: parameters.velocity_decay;
+    input duct_length: parameters.duct_length;
+    input duct_diameter: parameters.duct_diameter;
+    input pipe_cell_size: parameters.pipe_cell_size;
     alias output __out [_intake]:
         _intake(
             plenum_volume: plenum_volume,
@@ -531,7 +561,10 @@ public node intake {
             idle_throttle_plate_position: idle_throttle_plate_position,
             throttle_gamma: throttle_gamma,
             runner_length: runner_length,
-            velocity_decay: velocity_decay
+            velocity_decay: velocity_decay,
+            duct_length: duct_length,
+            duct_diameter: duct_diameter,
+            pipe_cell_size: pipe_cell_size
         );
 }
 
@@ -551,6 +584,45 @@ public node exhaust_system_parameters {
     input primary_flow_rate: k_carb(100.0);
     input audio_volume: 1.0;
     input velocity_decay: 1.0;
+
+    // 1-D gas-dynamics exhaust (docs/exhaust-1d.md). All optional.
+    // exhaust_model: "auto" uses the 1-D model only when one of the geometry
+    // inputs below is given and the lumped model of the original engine-sim
+    // otherwise; "1d" and "legacy" force one or the other.
+    input exhaust_model: "1d";
+    // legacy_exhaust: true is the same as exhaust_model: "legacy"
+    input legacy_exhaust: false;
+    // 0 = derive from the head's exhaust_runner_cross_section_area
+    input primary_diameter: 0.0;
+    // 0 = derive from collector_cross_section_area
+    input collector_diameter: 0.0;
+    // negative = use `length`
+    input collector_length: -1.0;
+    // cone after the collector (0 = none)
+    input megaphone_length: 0.0;
+    input megaphone_exit_diameter: 0.0;
+    // straight pipe after the cone (0 = none; diameter 0 = same as before it)
+    input tailpipe_length: 0.0;
+    input tailpipe_diameter: 0.0;
+    // 0 = default (4 cm); any value given counts as 1-D geometry for "auto"
+    input pipe_cell_size: 5.0 * units.cm;
+    input wall_temperature: 700.0 * units.K;
+    // length of the muffler, negative = 8 collector diameters, 0 = none
+    input muffler_length: -1.0;
+    // negative = 2.6 collector diameters
+    input muffler_diameter: -1.0;
+    // absorption of the filling from 0 (empty chamber) to 1
+    input muffler_packing: 0.5;
+    // 0 = none
+    input resonator_length: 0.0;
+    // negative = 1.7 collector diameters
+    input resonator_diameter: -1.0;
+    // cast_iron, mild_steel, stainless_steel, titanium or inconel
+    input manifold_material: "stainless_steel";
+    input manifold_thickness: 1.5 * units.mm;
+    // same for the pipes and the muffler
+    input material: "stainless_steel";
+    input wall_thickness: 1.5 * units.mm;
 }
 
 private node _exhaust_system => __engine_sim__exhaust_system {
@@ -562,6 +634,26 @@ private node _exhaust_system => __engine_sim__exhaust_system {
     input audio_volume [float];
     input velocity_decay [float];
     input impulse_response [impulse_response];
+    input exhaust_model [string];
+    input legacy_exhaust [bool];
+    input primary_diameter [float];
+    input collector_diameter [float];
+    input collector_length [float];
+    input megaphone_length [float];
+    input megaphone_exit_diameter [float];
+    input tailpipe_length [float];
+    input tailpipe_diameter [float];
+    input pipe_cell_size [float];
+    input wall_temperature [float];
+    input muffler_length [float];
+    input muffler_diameter [float];
+    input muffler_packing [float];
+    input resonator_length [float];
+    input resonator_diameter [float];
+    input manifold_material [string];
+    input manifold_thickness [float];
+    input material [string];
+    input wall_thickness [float];
     alias output __out [exhaust_system_channel];
 }
 
@@ -575,6 +667,26 @@ public node exhaust_system {
     input audio_volume: parameters.audio_volume;
     input velocity_decay: parameters.velocity_decay;
     input impulse_response;
+    input exhaust_model: parameters.exhaust_model;
+    input legacy_exhaust: parameters.legacy_exhaust;
+    input primary_diameter: parameters.primary_diameter;
+    input collector_diameter: parameters.collector_diameter;
+    input collector_length: parameters.collector_length;
+    input megaphone_length: parameters.megaphone_length;
+    input megaphone_exit_diameter: parameters.megaphone_exit_diameter;
+    input tailpipe_length: parameters.tailpipe_length;
+    input tailpipe_diameter: parameters.tailpipe_diameter;
+    input pipe_cell_size: parameters.pipe_cell_size;
+    input wall_temperature: parameters.wall_temperature;
+    input muffler_length: parameters.muffler_length;
+    input muffler_diameter: parameters.muffler_diameter;
+    input muffler_packing: parameters.muffler_packing;
+    input resonator_length: parameters.resonator_length;
+    input resonator_diameter: parameters.resonator_diameter;
+    input manifold_material: parameters.manifold_material;
+    input manifold_thickness: parameters.manifold_thickness;
+    input material: parameters.material;
+    input wall_thickness: parameters.wall_thickness;
     alias output __out [_exhaust_system]:
         _exhaust_system(
             length: length,
@@ -584,7 +696,27 @@ public node exhaust_system {
             primary_flow_rate: primary_flow_rate,
             audio_volume: audio_volume,
             velocity_decay: velocity_decay,
-            impulse_response: impulse_response
+            impulse_response: impulse_response,
+            exhaust_model: exhaust_model,
+            legacy_exhaust: legacy_exhaust,
+            primary_diameter: primary_diameter,
+            collector_diameter: collector_diameter,
+            collector_length: collector_length,
+            megaphone_length: megaphone_length,
+            megaphone_exit_diameter: megaphone_exit_diameter,
+            tailpipe_length: tailpipe_length,
+            tailpipe_diameter: tailpipe_diameter,
+            pipe_cell_size: pipe_cell_size,
+            wall_temperature: wall_temperature,
+            muffler_length: muffler_length,
+            muffler_diameter: muffler_diameter,
+            muffler_packing: muffler_packing,
+            resonator_length: resonator_length,
+            resonator_diameter: resonator_diameter,
+            manifold_material: manifold_material,
+            manifold_thickness: manifold_thickness,
+            material: material,
+            wall_thickness: wall_thickness
         );
 }
 

@@ -1,5 +1,6 @@
 private import "engine_sim.mr"
 
+constants constants()
 units units()
 
 public node add_flow_sample {
@@ -9,6 +10,80 @@ public node add_flow_sample {
     alias output __out: this;
 
     this.add_sample(lift * units.thou, k_28inH2O(flow))
+}
+
+// Flow of a set of equal poppet valves against lift. The flow coefficient
+// refers to the area of the valve heads and only depends on lift / diameter, so
+// the size and number of the valves are enough to describe any head. The curve
+// is typical of a production port, quality scales it: about 0.9 for a poor
+// port, 1.1 for a race port.
+private node valve_flow_sample {
+    input lift_ratio;
+    input coefficient;
+    input diameter;
+    input full_flow;    // CFM at 28 inH2O for a coefficient of 1
+    input this;
+    alias output __out: this;
+
+    this.add_sample(lift_ratio * diameter, k_28inH2O(coefficient * full_flow))
+}
+
+public node valve_flow {
+    input diameter;
+    input valves: 2;
+    input quality: 1.0;
+    alias output __out: flow;
+
+    // 28 inH2O gives air at 1 atm and 25 degC a speed of 108.5 m/s; 2118.88 CFM
+    // are 1 m^3/s
+    label head_area((constants.pi / 4) * (diameter / units.m) * (diameter / units.m) * valves)
+    label full_flow(quality * head_area * 108.5 * 2118.88)
+
+    function flow(0.05 * diameter)
+    flow
+        .valve_flow_sample(0.00, 0.00, diameter, full_flow)
+        .valve_flow_sample(0.05, 0.17, diameter, full_flow)
+        .valve_flow_sample(0.10, 0.33, diameter, full_flow)
+        .valve_flow_sample(0.15, 0.45, diameter, full_flow)
+        .valve_flow_sample(0.20, 0.53, diameter, full_flow)
+        .valve_flow_sample(0.25, 0.58, diameter, full_flow)
+        .valve_flow_sample(0.30, 0.61, diameter, full_flow)
+        .valve_flow_sample(0.35, 0.625, diameter, full_flow)
+        .valve_flow_sample(0.40, 0.63, diameter, full_flow)
+}
+
+// Head of any engine from the size of its valves. Ports are a little narrower
+// than the valves they feed.
+public node poppet_valve_head {
+    input chamber_volume;
+    input valvetrain;
+    input intake_valve_diameter;
+    input exhaust_valve_diameter;
+    input intake_valves: 2;
+    input exhaust_valves: 2;
+    input intake_port_quality: 1.0;
+    input exhaust_port_quality: 1.0;
+    input intake_port_length: 100.0 * units.mm;
+    input exhaust_port_length: 70.0 * units.mm;
+    input port_to_valve_area: 0.8;
+    input intake_port_area:
+        port_to_valve_area * intake_valves * circle_area(intake_valve_diameter / 2);
+    input exhaust_port_area:
+        port_to_valve_area * exhaust_valves * circle_area(exhaust_valve_diameter / 2);
+    input flip_display: false;
+    alias output __out: head;
+
+    generic_cylinder_head head(
+        chamber_volume: chamber_volume,
+        intake_runner_volume: intake_port_area * intake_port_length,
+        intake_runner_cross_section_area: intake_port_area,
+        exhaust_runner_volume: exhaust_port_area * exhaust_port_length,
+        exhaust_runner_cross_section_area: exhaust_port_area,
+        intake_port_flow: valve_flow(intake_valve_diameter, intake_valves, intake_port_quality),
+        exhaust_port_flow: valve_flow(exhaust_valve_diameter, exhaust_valves, exhaust_port_quality),
+        valvetrain: valvetrain,
+        flip_display: flip_display
+    )
 }
 
 public node chevy_bbc_peanut_port_head {

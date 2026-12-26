@@ -38,6 +38,9 @@ namespace es_script {
             addInput("throttle_gamma", &m_throttleGammaUnused);
             addInput("runner_length", &m_parameters.RunnerLength);
             addInput("velocity_decay", &m_parameters.VelocityDecay);
+            addInput("duct_length", &m_parameters.DuctLength);
+            addInput("duct_diameter", &m_parameters.DuctDiameter);
+            addInput("pipe_cell_size", &m_parameters.PipeCellSize);
 
             ObjectReferenceNode<IntakeNode>::registerInputs();
         }
