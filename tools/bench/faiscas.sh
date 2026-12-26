@@ -1,0 +1,2 @@
+for e in "2jz 700" "f136 900" "lfa 900" "hayabusa 1150" "ls 650" "ej25 700" "vtec 800" "ej25uh 700"; do set -- $e; (ENGINE_SIM_SPARKS=1 ENGINE_SIM_IDLE_LOG=1 ENGINE_SIM_WORKERS=4 timeout 280 build/vs/Release/engine-sim-dyno.exe build/bench/$1.mr $2 $2 0 0 .87 build/bench/t_$1.wav > build/bench/sp_$1.txt 2>&1) & done; wait
+python build/bench/faiscas.py 2jz f136 lfa hayabusa ls ej25 vtec ej25uh; for e in 2jz f136 lfa hayabusa ls ej25 vtec ej25uh; do echo "$e $(tr -d '\r' < build/bench/sp_$e.txt | grep 'rpm$' | tail -1)"; done

@@ -1,0 +1,2 @@
+# vel.sh <exe>: speed of every engine near its power peak, one at a time per pair so threads don't fight
+for e in "2jz 4000" "ls 5200" "ej25 4000" "lfa 8700" "hayabusa 9800" "merlin 3000" "f136 6000"; do set -- $e $1; echo "$1 $2"; done | xargs -P 4 -L1 bash -c 'echo "$0 $1 $(timeout 90 '$1' build/bench/$0.mr $1 $1 100 0 .87 2>&1 | grep -v rpm, | sed "s/indicated.*//;s/ x real.*//;s/Gcycles//" | tr "\n" " " | cut -c1-200)"'
