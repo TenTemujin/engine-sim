@@ -122,8 +122,9 @@ class PistonEngineSimulator : public Simulator {
         void updateBoost(double dt);
         void stepChargers(double dt);
         double m_boost = 0;                     // Pa, filtered
-        double m_tonePhase = 0;
-        FlowNoise m_blowOffNoise;
+        double m_stiffWallLow0 = 0, m_stiffWallLow1 = 0;    // walls of closed intakes
+        std::vector<CompressorNoise> m_compressorNoise;     // per charger
+        std::vector<BlowOffNoise> m_blowOffNoise;
         Microphone m_microphone;
         double m_airbox = 0;                    // state of the air box filter
         IdleController m_idle;

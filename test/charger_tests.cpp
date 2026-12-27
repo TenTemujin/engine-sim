@@ -98,3 +98,27 @@ TEST(ChargerTests, BlowOffPreventsSurge) {
     EXPECT_LT(lowestFlow(0.0), 0.0);        // air flows backwards through the wheel
     EXPECT_GT(lowestFlow(0.034), lowestFlow(0.0));
 }
+
+TEST(ChargerTests, BlowOffSpringSetsTheOpeningPressure) {
+    // Pressure over the manifold at which the piston leaves its seat
+    const auto lift = [](double difference) {
+        Charger::Parameters params = turbo();
+        params.blowOffSpring = 0.6E5;
+        Charger charger;
+        charger.initialize(params);
+        charger.addExhaust();
+        // Open throttle: the manifold is at the pressure of the charge pipe
+        for (int i = 0; i < 3000; ++i) run(charger, 0.001, 2.2E5, 0.17, charger.getPressure());
+        EXPECT_EQ(charger.getBlowOff(), 0.0);
+        double highest = 0;
+        for (int i = 0; i < 50; ++i) {
+            run(charger, 0.001, 2.2E5, 0.17, charger.getPressure() - difference);
+            highest = std::max(highest, charger.getBlowOff());
+        }
+        return highest;
+    };
+
+    EXPECT_EQ(lift(0.5E5), 0.0);
+    EXPECT_GT(lift(0.7E5), 0.2);
+    EXPECT_GT(lift(1.2E5), 0.95);
+}

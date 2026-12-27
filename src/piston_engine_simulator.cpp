@@ -326,6 +326,13 @@ void PistonEngineSimulator::placeAndInitialize() {
     m_soundTime = 0;
     for (int i = 0; i <= exhaustCount; ++i) m_pipeNoise[i].seed(2 * i + 1);
     for (int i = 0; i < exhaustCount; ++i) m_valveNoise[i].seed(2 * i + 2);
+    const int chargerCount = m_engine->getChargerCount();
+    m_compressorNoise.assign(chargerCount, CompressorNoise());
+    m_blowOffNoise.assign(chargerCount, BlowOffNoise());
+    for (int i = 0; i < chargerCount; ++i) {
+        m_compressorNoise[i].seed(100 + 3 * i);
+        m_blowOffNoise[i].seed(102 + 3 * i);
+    }
     m_valveNoiseDelay.assign(exhaustCount, DelayFilter());
     for (DelayFilter &delay : m_valveNoiseDelay) delay.initialize(0.0, getSimulationFrequency());
     m_lastSound.assign(getSoundChannelCount(), 0.0);
@@ -857,7 +864,6 @@ void PistonEngineSimulator::writeToSynthesizer() {
                 intake->getNetwork()->ductVelocity(), intake->getNetwork()->ductArea());
         }
     }
-    double tone = 0, toneFrequency = 0, toneShape = 0, blowOffPower = 0, blowOffCutoff = 1000.0;
     for (int i = 0; i < m_engine->getChargerCount(); ++i) {
         const Charger *charger = m_engine->getCharger(i);
         const Charger::Parameters &p = charger->getParameters();
@@ -866,16 +872,21 @@ void PistonEngineSimulator::writeToSynthesizer() {
         const double inletArea = p.count * constants::pi * p.compressorDiameter * p.compressorDiameter / 4;
         intakePower += FlowNoise::pipePower(charger->getMassFlow() / (1.18 * inletArea), inletArea);
 
-        tone = std::fmax(tone, charger->getTonePressure());
-        toneFrequency = charger->getToneFrequency();
-        toneShape = (p.type == Charger::Type::Displacement) ? 0.5 : 0.1;
-        // Back into the inlet pipe it is only heard through the walls
+        CompressorNoise::Source source;
+        source.power = charger->getAirPower();
+        source.speed = charger->getSpeed();
+        source.stall = charger->getStall();
+        source.count = p.count;
+        source.blades = p.blades;
+        source.lobes = (p.type == Charger::Type::Displacement) ? p.lobes : 0;
+        m_compressorNoise[i].set(source, sampleTime);
+
+        // Back into the inlet pipe it is only heard through the walls and the filter
         const double open = p.blowOffToAtmosphere ? 1.0 : 0.02;
-        blowOffPower += open * FlowNoise::pipePower(charger->getBlowOffVelocity(), charger->getBlowOffArea());
-        blowOffCutoff = clamp(
-            0.2 * charger->getBlowOffVelocity() / std::fmax(p.blowOffDiameter, 0.01), 500.0, 4000.0);
+        m_blowOffNoise[i].set(
+            open * BlowOffNoise::power(charger->getBlowOffFlow(), charger->getBlowOffVelocity()),
+            charger->getBlowOffVelocity(), charger->getBlowOffGap(), p.blowOffDiameter, sampleTime);
     }
-    m_blowOffNoise.set(blowOffPower, blowOffCutoff, sampleTime);
     m_pipeNoise[exhaustSystemCount].set(intakePower, 1500.0, sampleTime);
 
     for (int i = 0; i < cylinderCount; ++i) {
@@ -907,7 +918,7 @@ void PistonEngineSimulator::writeToSynthesizer() {
     // The wall is heavy: it holds back more the higher the frequency
     constexpr double wallTransmission = 4E-4, wallCutoff = 1200.0;
     const double wallAlpha = 1 - std::exp(-2 * constants::pi * wallCutoff * sampleTime);
-    constexpr double root2 = 1.41421356;
+    const double stiffAlpha = 1 - std::exp(-2 * constants::pi * 1000.0 * sampleTime);
     const double meanAlpha = 1 - std::exp(-2 * constants::pi * 25.0 * sampleTime);
     for (int k = 1; k <= samples; ++k) {
         const double position = static_cast<double>(k) / samples;
@@ -923,15 +934,22 @@ void PistonEngineSimulator::writeToSynthesizer() {
             m_lastRunnerPressure + (runnerPressure - m_lastRunnerPressure) * position;
         m_meanRunnerPressure += meanAlpha * (runners - m_meanRunnerPressure);
         m_runnerSound += wallAlpha * (runners - m_meanRunnerPressure - m_runnerSound);
-        const double manifold = gain * wallTransmission * m_runnerSound;
-        sound[exhaustSystemCount] = airboxLevel * m_airbox + mic.runners * manifold;
+        double throughWall = m_runnerSound;
         if (m_engine->getChargerCount() > 0) {
-            m_tonePhase += 2 * constants::pi * toneFrequency * sampleTime;
-            if (m_tonePhase > 2 * constants::pi) m_tonePhase -= 2 * constants::pi;
-            const double whine = std::sin(m_tonePhase)
-                + toneShape * (std::sin(2 * m_tonePhase) + 0.5 * std::sin(3 * m_tonePhase));
-            sound[exhaustSystemCount] +=
-                gain * mic.charger * (root2 * tone * whine + m_blowOffNoise.f(position));
+            // Without a charger the plenum also sounds through the open throttle. Closed
+            // pipes only sound through their walls, and stiff walls radiate 12 dB more
+            // for every octave, up to their own resonances.
+            m_stiffWallLow0 += stiffAlpha * (throughWall - m_stiffWallLow0);
+            throughWall -= m_stiffWallLow0;
+            m_stiffWallLow1 += stiffAlpha * (throughWall - m_stiffWallLow1);
+            throughWall -= m_stiffWallLow1;
+        }
+
+        const double manifold = gain * wallTransmission * throughWall;
+        sound[exhaustSystemCount] = airboxLevel * m_airbox + mic.runners * manifold;
+        for (int i = 0; i < m_engine->getChargerCount(); ++i) {
+            sound[exhaustSystemCount] += gain * mic.charger
+                * (m_compressorNoise[i].f(position) + m_blowOffNoise[i].f(position));
         }
 
         for (int i = 0; i < exhaustSystemCount; ++i) {

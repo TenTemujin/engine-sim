@@ -523,6 +523,8 @@ public node charger => __engine_sim__charger {
     // choked at the highest speed
     input compressor_flow [float]: 0.35 * units.kg / units.sec;
     input max_tip_speed [float]: 520.0 * units.m / units.sec;
+    // full blades of the wheel, for its sound
+    input blades [float]: 6;
     // Turbocharger, 0 = 90% of the compressor
     input turbine_diameter [float]: 0.0;
     // narrowest effective area, a smaller one spools earlier
@@ -548,8 +550,14 @@ public node charger => __engine_sim__charger {
     input charge_volume [float]: 8.0 * units.L;
     input duct_diameter [float]: 55.0 * units.mm;
     input duct_length [float]: 70.0 * units.cm;
+    // in front of the inlet, 0 = open filter
+    input air_box_volume [float]: 8.0 * units.L;
     // 0 = without
     input blow_off_diameter [float]: 30.0 * units.mm;
+    // pressure over the manifold that opens it: a stiffer spring opens later and
+    // shuts earlier, too stiff a one lets the compressor surge
+    input blow_off_spring [float]: 50.0 * units.kPa;
+    // false = back into the inlet, much quieter
     input blow_off_to_atmosphere [bool]: false;
     alias output __out [charger_channel];
 }

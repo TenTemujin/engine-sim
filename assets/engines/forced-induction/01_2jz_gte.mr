@@ -204,7 +204,11 @@ public node t2jz {
         boost: 72.0 * units.kPa,
         duct_diameter: 48.0 * units.mm,
         charge_volume: 10.0 * units.L,
-        blow_off_diameter: 28.0 * units.mm
+        // An aftermarket valve that vents outside. The factory one is smaller and
+        // leads back into the inlet: 28 mm and false.
+        blow_off_diameter: 50.0 * units.mm,
+        blow_off_spring: 69.0 * units.kPa,
+        blow_off_to_atmosphere: true
     )
 
     intake intake(

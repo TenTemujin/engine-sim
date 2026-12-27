@@ -79,6 +79,7 @@ void Charger::initialize(const Parameters &params) {
     m_mass = m_pressure * m_params.chargeVolume / (R * m_temperature);
     m_energy = m_mass * Cv * m_temperature;
     m_speed = 0;
+    m_blowOffSignal = AmbientPressure;
 }
 
 void Charger::updateState() {
@@ -135,11 +136,15 @@ void Charger::stepWheel(double dt) {
 
     constexpr int steps = 4;
     const double h = dt / steps;
-    double power = 0;
+    double power = 0, stall = 0;
     for (int i = 0; i < steps; ++i) {
         // Far outside the map the losses take over
         const double flow = m_flow / m_params.compressorFlow;
         const double limited = clamp(flow, lowest, highest);
+        // The blades start to stall a little before the surge line
+        // and are loudest while the air rushes back or forth
+        stall += running * clamp((1.15 - flow / line.surge) / 0.3)
+            * clamp(std::fabs(flow) / 0.25) / steps;
         const double rise = tipSpeed * tipSpeed * line.head(limited);
         const double base = std::fmax(1 + rise / (Cp * AmbientTemperature), 0.3);
         const double outlet = AmbientPressure * std::pow(base, Gamma / (Gamma - 1));
@@ -162,6 +167,56 @@ void Charger::stepWheel(double dt) {
     }
 
     m_power = power * m_params.count;
+    m_stall = stall;
+}
+
+void Charger::stepAirBox(double inlet, double dt) {
+    // Box and snorkel swallow the fast changes of the flow, like a Helmholtz resonator.
+    // What the walls let through is an estimate.
+    const double last = m_airBoxFlow;
+    double leak = 1.0;
+    if (m_params.airBoxVolume > 0) {
+        constexpr double snorkelLength = 0.4, damping = 0.5, walls = 0.05;
+        const double area = m_params.count * constants::pi * std::pow(m_params.ductDiameter, 2) / 4;
+        const double w = 343.0 * std::sqrt(area / (m_params.airBoxVolume * snorkelLength));
+        m_airBoxRate = (m_airBoxRate + w * w * (inlet - m_airBoxFlow) * dt) / (1 + 2 * damping * w * dt);
+        m_airBoxFlow += m_airBoxRate * dt;
+        leak = walls;
+    }
+    else {
+        m_airBoxFlow = 0;
+    }
+
+    m_inletSound =
+        ((m_airBoxFlow - last) + leak * (inlet - m_lastInlet)) / dt / (4 * constants::pi);
+    m_lastInlet = inlet;
+}
+
+void Charger::stepBlowOff(double manifoldPressure, double dt) {
+    if (m_params.blowOffDiameter <= 0) return;
+
+    // The hose to the manifold fills and empties the chamber above the piston, about
+    // 35 ms for a valve of 50 mm and a hose of 4 mm
+    const double delay = std::fmax(0.035 * std::pow(m_params.blowOffDiameter / 0.050, 2), 0.008);
+    m_blowOffSignal += (manifoldPressure - m_blowOffSignal) * dt / (delay + dt);
+
+    // Piston, spring and guide. Mass and damping are typical values.
+    const double area = constants::pi * std::pow(m_params.blowOffDiameter, 2) / 4;
+    const double lift = getFullBlowOffGap();
+    const double mass = 0.05 * std::pow(m_params.blowOffDiameter / 0.030, 2);
+    constexpr double springRise = 0.2E5;    // Pa from the first gap to fully open
+    const double stiffness = springRise * area / (lift * mass);
+    const double damping = 2 * 0.4 * std::sqrt(stiffness);
+    const double force =
+        (m_pressure - m_blowOffSignal - m_params.blowOffSpring) * area / (lift * mass);
+    m_blowOffSpeed =
+        (m_blowOffSpeed + (force - stiffness * m_blowOff) * dt) / (1 + damping * dt);
+    m_blowOff += m_blowOffSpeed * dt;
+    if (m_blowOff < 0 || m_blowOff > 1) {
+        // Bounces a little on the seat and on the stop
+        m_blowOff = clamp(m_blowOff);
+        m_blowOffSpeed *= -0.2;
+    }
 }
 
 void Charger::stepDisplacement(double dt) {
@@ -238,11 +293,8 @@ void Charger::step(double engineMass, double manifoldPressure, double dt) {
         released += nozzleFlow(m_bypass * area, m_pressure, m_temperature, AmbientPressure);
     }
 
-    // ---- Blow-off valve: vacuum behind the throttle and pressure in front lift it
-    const double lift = (m_pressure - manifoldPressure - 0.45E5) / 0.2E5;
-    const bool boosted = m_pressure > AmbientPressure + 0.03E5;
-    const double open = (boosted && m_params.blowOffDiameter > 0) ? clamp(lift) : 0.0;
-    m_blowOff += (open - m_blowOff) * dt / (((open > m_blowOff) ? 0.008 : 0.04) + dt);
+    // ---- Blow-off valve, held shut by its spring and by the pressure behind the throttle
+    stepBlowOff(manifoldPressure, dt);
     const double blowOffFlow =
         nozzleFlow(getBlowOffArea(), m_pressure, m_temperature, AmbientPressure);
     released += blowOffFlow;
@@ -258,8 +310,7 @@ void Charger::step(double engineMass, double manifoldPressure, double dt) {
     // ---- Sound of an opening: what the volume flow changes by, over 4 pi r. Air that
     // goes back to the inlet does not come from outside.
     const double inlet = getMassFlow() - ((m_params.blowOffToAtmosphere) ? released - blowOffFlow : released);
-    m_inletSound = (inlet - m_lastInlet) / dt / (4 * constants::pi);
-    m_lastInlet = inlet;
+    stepAirBox(inlet, dt);
     m_blowOffSound = m_params.blowOffToAtmosphere
         ? (blowOffFlow - m_blowOffFlow) / dt / (4 * constants::pi) : 0.0;
     m_blowOffFlow = blowOffFlow;
@@ -275,19 +326,11 @@ void Charger::apply(atg_scs::SystemState *system) {
     system->t[index] -= m_torque * std::tanh(system->v_theta[index] / 5.0);
 }
 
+double Charger::getBlowOffGap() const {
+    return m_blowOff * getFullBlowOffGap();
+}
+
 double Charger::getBlowOffArea() const {
-    return m_blowOff * 0.7 * constants::pi * std::pow(m_params.blowOffDiameter, 2) / 4;
-}
-
-double Charger::getTonePressure() const {
-    // A small share of the power gets out of the inlet as a tone
-    constexpr double share = 4E-8;
-    return std::sqrt(share * (m_power - m_friction) * AmbientDensity * 343.0 / (4 * constants::pi));
-}
-
-double Charger::getToneFrequency() const {
-    // The ear follows the unbalance of a turbocharger, once per turn. The blades
-    // are far above that. Rotors whine with their lobes.
-    const double turns = m_speed / (2 * constants::pi);
-    return (m_params.type == Type::Displacement) ? m_params.lobes * turns : turns;
+    // The ring between seat and piston
+    return 0.6 * constants::pi * m_params.blowOffDiameter * getBlowOffGap();
 }

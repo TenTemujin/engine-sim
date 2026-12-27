@@ -38,6 +38,7 @@ namespace es_script {
             addInput("compressor_diameter", &m_parameters.compressorDiameter);
             addInput("compressor_flow", &m_parameters.compressorFlow);
             addInput("max_tip_speed", &m_parameters.maxTipSpeed);
+            addInput("blades", &m_blades);
             addInput("turbine_diameter", &m_parameters.turbineDiameter);
             addInput("turbine_area", &m_parameters.turbineArea);
             addInput("turbine_efficiency", &m_parameters.turbineEfficiency);
@@ -54,7 +55,9 @@ namespace es_script {
             addInput("charge_volume", &m_parameters.chargeVolume);
             addInput("duct_diameter", &m_parameters.ductDiameter);
             addInput("duct_length", &m_parameters.ductLength);
+            addInput("air_box_volume", &m_parameters.airBoxVolume);
             addInput("blow_off_diameter", &m_parameters.blowOffDiameter);
+            addInput("blow_off_spring", &m_parameters.blowOffSpring);
             addInput("blow_off_to_atmosphere", &m_parameters.blowOffToAtmosphere);
 
             ObjectReferenceNode<ChargerNode>::registerInputs();
@@ -75,6 +78,7 @@ namespace es_script {
 
             m_parameters.count = static_cast<int>(m_count + 0.5);
             m_parameters.lobes = static_cast<int>(m_lobes + 0.5);
+            m_parameters.blades = static_cast<int>(m_blades + 0.5);
             if (m_parameters.count < 1) throwError("A charger needs a count of at least 1");
             if (m_parameters.type == Charger::Type::Displacement && m_parameters.displacement <= 0) {
                 throwError("This supercharger needs a displacement");
@@ -82,7 +86,7 @@ namespace es_script {
         }
 
         std::string m_type;
-        double m_count = 1.0, m_lobes = 8.0;
+        double m_count = 1.0, m_lobes = 8.0, m_blades = 6.0;
         Charger::Parameters m_parameters;
     };
 

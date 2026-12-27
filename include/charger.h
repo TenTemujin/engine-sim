@@ -55,7 +55,9 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
             double chargeVolume = 8E-3;         // m^3, intercooler and pipes
             double ductDiameter = 0.055;        // m
             double ductLength = 0.7;            // m
+            double airBoxVolume = 8E-3;         // m^3, in front of the inlet, 0 is an open filter
             double blowOffDiameter = 0.030;     // m, 0 is without a valve
+            double blowOffSpring = 0.5E5;       // Pa, charge pipe over manifold that lifts the piston
             bool blowOffToAtmosphere = false;
         };
 
@@ -96,13 +98,18 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
         double getBlowOffSound() const { return m_blowOffSound; }
         double getBlowOffVelocity() const { return m_blowOffVelocity; }
         double getBlowOffArea() const;
-        double getTonePressure() const;
-        double getToneFrequency() const;                            // Hz
+        double getBlowOffFlow() const { return m_blowOffFlow; }     // kg/s
+        double getBlowOffGap() const;                               // m, open height of the valve
+        double getStall() const { return m_stall; }                 // 0 to 1, noise of stalled blades
+        double getAirPower() const { return m_power - m_friction; } // W, without the friction
 
     protected:
         void stepWheel(double dt);
         void stepDisplacement(double dt);
+        void stepAirBox(double inlet, double dt);
+        void stepBlowOff(double manifoldPressure, double dt);
         void updateState();
+        double getFullBlowOffGap() const { return m_params.blowOffDiameter / 5; }
         double nozzleFlow(double area, double p0, double T0, double p1) const;
 
         Parameters m_params;
@@ -114,11 +121,14 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
         double m_speed = 0, m_flow = 0, m_power = 0, m_friction = 0;
         double m_inertia = 0;
         double m_wastegate = 0, m_boostError = 0, m_bypass = 0;
+        double m_blowOffSpeed = 0, m_blowOffSignal = 0;     // piston in lifts/s, pressure above it
+        double m_stall = 0;
         double m_blowOff = 0, m_blowOffFlow = 0, m_blowOffVelocity = 0;
         double m_turbineWork = 0;                   // J since the last step, all turbines
         double m_phase = 0;
         double m_inletSound = 0, m_blowOffSound = 0;
         double m_lastInlet = 0;
+        double m_airBoxFlow = 0, m_airBoxRate = 0;  // through its snorkel: kg/s, kg/s^2
         double m_torque = 0;
 };
 

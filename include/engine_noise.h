@@ -85,6 +85,107 @@ class FlowNoise {
         double m_alpha = 1, m_low0 = 0, m_low1 = 0;
 };
 
+// Sound of the compressors of one charger at its inlet, as pressure at 1 m. The
+// shares of the shaft power that get out are estimates.
+class CompressorNoise {
+    public:
+        struct Source {
+            double power = 0;           // W into the air
+            double speed = 0;           // of the wheel or rotor, rad/s
+            double stall = 0;           // 0 to 1
+            int count = 1;
+            int blades = 6;
+            int lobes = 0;              // more than 0: displacement supercharger
+        };
+
+        void seed(unsigned seed) { m_generator.seed(seed); m_rush.seed(seed + 1); }
+
+        // Call once per simulation step, dt is the time between calls of f()
+        void set(const Source &source, double dt) {
+            constexpr double pi = constants::pi, impedance = 1.2 * 343.0 / (4 * pi);
+            const double power = std::fmax(source.power, 0.0);
+            const double turns = source.speed / (2 * pi);
+            m_lobes = source.lobes > 0;
+            m_wheels = m_lobes ? 1 : std::min(source.count, MaxWheels);
+            m_blades = source.blades;
+            m_frequency = m_lobes ? turns * source.lobes : turns;
+            m_dt = dt;
+
+            // The unbalance of the shaft is what one hears as whistle
+            m_tone = std::sqrt(2 * 4E-8 * power * impedance / m_wheels);
+            // The blades are only within hearing while the wheel spools up. Fades out
+            // below the frequency the samples can hold.
+            const double passing = turns * source.blades;
+            m_passing = m_lobes ? 0.0
+                : std::sqrt(2 * 1.5E-8 * power * impedance / m_wheels) * clamp((16000.0 - passing) / 4000.0);
+            // Leakage over the tips: a hump around half of the blade frequency that
+            // grows strongly when the blades stall
+            const double rush = m_lobes ? 0.0 : 1.5E-7 * power * (0.08 + 15 * source.stall);
+            m_rush.set(rush, clamp(0.5 * passing, 1500.0, 7000.0), dt);
+            m_wander = 1 - std::exp(-2 * pi * 3.0 * dt);
+        }
+
+        double f(double position) {
+            double sound = m_rush.f(position);
+            for (int i = 0; i < m_wheels; ++i) {
+                // No two wheels run alike, side by side they beat
+                const double detune = 1 + 0.007 * (i - 0.5 * (m_wheels - 1));
+                double &phase = m_phase[i];
+                phase += 2 * constants::pi * m_frequency * detune * m_dt;
+                phase = std::fmod(phase, 2 * constants::pi);
+                m_slow[i] += m_wander * (m_distribution(m_generator) - m_slow[i]);
+                const double level = 1 + clamp(0.3 * m_slow[i] / std::sqrt(m_wander / 2), -0.7, 0.7);
+                const double shape = m_lobes ? 0.5 : 0.1;
+                const double whine = std::sin(phase)
+                    + shape * (std::sin(2 * phase) + 0.5 * std::sin(3 * phase));
+                sound += (m_lobes ? 1.0 : level) * m_tone * whine
+                    + m_passing * std::sin(m_blades * phase);
+            }
+
+            return sound;
+        }
+
+    protected:
+        static constexpr int MaxWheels = 4;
+
+        std::minstd_rand m_generator;
+        std::uniform_real_distribution<double> m_distribution { -1.7320508, 1.7320508 };
+        FlowNoise m_rush;
+        bool m_lobes = false;
+        int m_wheels = 0, m_blades = 6;
+        double m_frequency = 0, m_dt = 0, m_tone = 0, m_passing = 0, m_wander = 0;
+        double m_phase[MaxWheels] = {}, m_slow[MaxWheels] = {};
+};
+
+// Air that leaves a blow-off valve through the ring shaped gap under the piston. Its
+// outlet is a short horn that gives the rush its pitch.
+class BlowOffNoise {
+    public:
+        void seed(unsigned seed) { m_jet.seed(seed); }
+
+        // Sound power in W of the jet: a share of its kinetic energy that grows with
+        // the Mach number, about 1E-4 at the speed of sound as in control valves
+        static double power(double massFlow, double velocity) {
+            const double M = std::fmin(std::abs(velocity) / 343.0, 1.0);
+            return 1E-4 * std::pow(M, 3.6) * 0.5 * std::abs(massFlow) * velocity * velocity;
+        }
+
+        void set(double power, double velocity, double gap, double diameter, double dt) {
+            const double width = std::fmax(2 * gap, 0.004);
+            m_jet.set(power, clamp(0.2 * velocity / width, 500.0, 7000.0), dt);
+            m_horn.set(343.0 / (4 * 2.3 * std::fmax(diameter, 0.01)), 3.0, dt);
+        }
+
+        double f(double position) {
+            const double jet = m_jet.f(position);
+            return jet + 2.0 * m_horn.f(jet);
+        }
+
+    protected:
+        FlowNoise m_jet;
+        Resonator m_horn;
+};
+
 // Turbulence rides on the exhaust pulses: the flow fluctuates by a share of
 // itself, which roughens every pulse and leaves the pauses between them quiet.
 class PulseTurbulence {

@@ -48,11 +48,12 @@ charger turbo(
 )
 ```
 
-The turbine sits inside the exhaust pipe and takes its work from the pulses. Lag, surge, the wastegate, the blow-off valve and the torque a supercharger costs follow from the sizes. The compressor map is fitted to the one Garrett publishes for the GT2860RS. All inputs are in `es/objects/objects.mr`, two examples in `assets/engines/forced-induction`.
+The turbine sits inside the exhaust pipe and takes its work from the pulses. Lag, surge, the wastegate, the blow-off valve and the torque a supercharger costs follow from the sizes. The blow-off valve has a piston, a spring and a hose to the manifold: `blow_off_diameter` (0 = no valve, the compressor surges on every lift), `blow_off_spring` and `blow_off_to_atmosphere`. Compressors whistle with the shaft and the blades and rush when they stall. The compressor map is fitted to the one Garrett publishes for the GT2860RS. All inputs are in `es/objects/objects.mr`, two examples in `assets/engines/forced-induction`.
 
 **Known limits**
 
-- Turbocharger sizes of the examples are estimates. The twin turbo 2JZ-GTE runs both turbochargers all the time, the real one switches the second one on.
+- The shares of the compressor power that turn into sound are estimates.
+- Turbocharger sizes of the examples are estimates. The 2JZ-GTE of the example has an aftermarket blow-off valve that vents outside. The twin turbo 2JZ-GTE runs both turbochargers all the time, the real one switches the second one on.
 - Engines with 8 cylinders or a high redline can drop frames at full load on processors with slow cores.
 - Many exhaust dimensions are estimates, because the makers do not publish them.
 
