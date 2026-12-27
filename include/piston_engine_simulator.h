@@ -54,9 +54,9 @@ class PistonEngineSimulator : public Simulator {
             double runners = 0.05;      // intake runners through their walls
             double engine = 1.0;
             float room = 0.3f;
-            double charger = 0.35;      // whine, whistle and blow-off
+            double charger = 0.7;       // whine, whistle and blow-off
         };
-        // "outside", "exhaust", "intake" (open air box) or "engine"
+        // "outside", "exhaust", "intake" (open air box) "engine" or "turbo" (0.3 m from it)
         void setMicrophone(const std::string &position);
 
         void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = steps; }

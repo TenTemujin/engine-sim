@@ -614,6 +614,7 @@ void PistonEngineSimulator::setMicrophone(const std::string &position) {
     if (position == "exhaust") m_microphone = { 2.0, 0.08, 900.0, 0.02, 0.2, 0.15f, 0.1 };
     else if (position == "intake") m_microphone = { 0.1, 2.0, 7000.0, 2.0, 1.5, 0.15f, 1.5 };
     else if (position == "engine") m_microphone = { 0.2, 1.0, 4000.0, 1.0, 3.0, 0.2f, 1.5 };
+    else if (position == "turbo") m_microphone = { 0.15, 0.6, 4000.0, 0.5, 0.7, 0.15f, 3.3 };
     else m_microphone = Microphone();
 }
 
@@ -876,6 +877,9 @@ void PistonEngineSimulator::writeToSynthesizer() {
         source.power = charger->getAirPower();
         source.speed = charger->getSpeed();
         source.stall = charger->getStall();
+        source.backflow = std::fmax(-charger->getMassFlow(), 0.0);
+        source.tipSpeed = charger->getSpeed() * p.compressorDiameter / 2;
+        source.inletDiameter = 0.7 * p.compressorDiameter;
         source.count = p.count;
         source.blades = p.blades;
         source.lobes = (p.type == Charger::Type::Displacement) ? p.lobes : 0;
@@ -884,7 +888,7 @@ void PistonEngineSimulator::writeToSynthesizer() {
         // Back into the inlet pipe it is only heard through the walls and the filter
         const double open = p.blowOffToAtmosphere ? 1.0 : 0.02;
         m_blowOffNoise[i].set(
-            open * BlowOffNoise::power(charger->getBlowOffFlow(), charger->getBlowOffVelocity()),
+            open * FlowNoise::jetPower(charger->getBlowOffFlow(), charger->getBlowOffVelocity()),
             charger->getBlowOffVelocity(), charger->getBlowOffGap(), p.blowOffDiameter, sampleTime);
     }
     m_pipeNoise[exhaustSystemCount].set(intakePower, 1500.0, sampleTime);

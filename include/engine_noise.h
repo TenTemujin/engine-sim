@@ -48,6 +48,13 @@ class FlowNoise {
             return density * c * c * c * area * M3 * M3 * (edges + jet * M * M);
         }
 
+        // Sound power in W of a fast jet: a share of its kinetic energy that grows with
+        // the Mach number, about 1E-4 at the speed of sound as in control valves
+        static double jetPower(double massFlow, double velocity) {
+            const double M = std::fmin(std::abs(velocity) / 343.0, 1.0);
+            return 1E-4 * std::pow(M, 3.6) * 0.5 * std::abs(massFlow) * velocity * velocity;
+        }
+
         // Noise of the jet through a valve that is just opening, in W
         static double valvePower(double massFlow, double velocity) {
             const double M = std::fmin(std::abs(velocity) / 343.0, 1.5);
@@ -93,12 +100,15 @@ class CompressorNoise {
             double power = 0;           // W into the air
             double speed = 0;           // of the wheel or rotor, rad/s
             double stall = 0;           // 0 to 1
+            double backflow = 0;        // kg/s that leaves through the inlet in surge
+            double tipSpeed = 0;        // m/s
+            double inletDiameter = 0.05;    // m
             int count = 1;
             int blades = 6;
             int lobes = 0;              // more than 0: displacement supercharger
         };
 
-        void seed(unsigned seed) { m_generator.seed(seed); m_rush.seed(seed + 1); }
+        void seed(unsigned seed) { m_generator.seed(seed); m_rush.seed(seed + 1); m_backflow.seed(seed + 2); }
 
         // Call once per simulation step, dt is the time between calls of f()
         void set(const Source &source, double dt) {
@@ -122,11 +132,17 @@ class CompressorNoise {
             // grows strongly when the blades stall
             const double rush = m_lobes ? 0.0 : 1.5E-7 * power * (0.08 + 15 * source.stall);
             m_rush.set(rush, clamp(0.5 * passing, 1500.0, 7000.0), dt);
+            // In surge every breath back out of the wheel is a jet that swirls with it:
+            // the flutter
+            const double swirl = 0.7 * source.tipSpeed;
+            m_backflow.set(
+                m_lobes ? 0.0 : FlowNoise::jetPower(source.backflow, swirl),
+                clamp(0.2 * swirl / std::fmax(source.inletDiameter, 0.01), 400.0, 4000.0), dt);
             m_wander = 1 - std::exp(-2 * pi * 3.0 * dt);
         }
 
         double f(double position) {
-            double sound = m_rush.f(position);
+            double sound = m_rush.f(position) + m_backflow.f(position);
             for (int i = 0; i < m_wheels; ++i) {
                 // No two wheels run alike, side by side they beat
                 const double detune = 1 + 0.007 * (i - 0.5 * (m_wheels - 1));
@@ -150,7 +166,7 @@ class CompressorNoise {
 
         std::minstd_rand m_generator;
         std::uniform_real_distribution<double> m_distribution { -1.7320508, 1.7320508 };
-        FlowNoise m_rush;
+        FlowNoise m_rush, m_backflow;
         bool m_lobes = false;
         int m_wheels = 0, m_blades = 6;
         double m_frequency = 0, m_dt = 0, m_tone = 0, m_passing = 0, m_wander = 0;
@@ -162,13 +178,6 @@ class CompressorNoise {
 class BlowOffNoise {
     public:
         void seed(unsigned seed) { m_jet.seed(seed); }
-
-        // Sound power in W of the jet: a share of its kinetic energy that grows with
-        // the Mach number, about 1E-4 at the speed of sound as in control valves
-        static double power(double massFlow, double velocity) {
-            const double M = std::fmin(std::abs(velocity) / 343.0, 1.0);
-            return 1E-4 * std::pow(M, 3.6) * 0.5 * std::abs(massFlow) * velocity * velocity;
-        }
 
         void set(double power, double velocity, double gap, double diameter, double dt) {
             const double width = std::fmax(2 * gap, 0.004);

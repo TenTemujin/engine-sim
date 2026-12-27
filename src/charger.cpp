@@ -39,8 +39,12 @@ namespace {
                 return top - 0.2 * z * z * z;
             }
 
+            // Backwards the cubic is far too steep, the open channels of the wheel let
+            // more air through. The share is an estimate.
+            constexpr double backwards = 0.25;
             const double y = 2 * flow / surge - 1;
-            return top + 0.11 * (1.5 * y - 0.5 * y * y * y - 1);
+            const double head = 1.5 * y - 0.5 * y * y * y - 1;
+            return top + 0.11 * ((flow < 0) ? -2 + backwards * (head + 2) : head);
         }
 
         // Put into the air, in squares of the tip speed
