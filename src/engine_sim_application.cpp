@@ -1,5 +1,7 @@
 #include "../include/engine_sim_application.h"
 
+#include "../include/piston_engine_simulator.h"
+
 #include "../include/piston_object.h"
 #include "../include/connecting_rod_object.h"
 #include "../include/constants.h"
@@ -349,11 +351,15 @@ void EngineSimApplication::run() {
         m_engine.StartFrame();
 
         if (!m_engine.IsOpen()) break;
-        if (m_engine.ProcessKeyDown(ysKey::Code::Escape)) {
+        // While the tuner has the keyboard, its keys are none of ours
+        const bool tuning = m_tuner.hasFocus();
+        if (m_engine.ProcessKeyDown(ysKey::Code::F5) && !tuning) m_tuner.toggle();
+
+        if (m_engine.ProcessKeyDown(ysKey::Code::Escape) && !tuning) {
             break;
         }
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::Return)) {
+        if (m_engine.ProcessKeyDown(ysKey::Code::Return) && !tuning) {
             m_audioSource->SetMode(ysAudioSource::Mode::Stop);
             loadScript();
             if (m_simulator->getEngine() != nullptr) {
@@ -361,12 +367,12 @@ void EngineSimApplication::run() {
             }
         }
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::Tab)) {
+        if (m_engine.ProcessKeyDown(ysKey::Code::Tab) && !tuning) {
             m_screen++;
             if (m_screen > 2) m_screen = 0;
         }
 
-        if (m_engine.ProcessKeyDown(ysKey::Code::F)) {
+        if (m_engine.ProcessKeyDown(ysKey::Code::F) && !tuning) {
             if (m_engine.GetGameWindow()->GetWindowStyle() != ysWindow::WindowStyle::Fullscreen) {
                 m_engine.GetGameWindow()->SetWindowStyle(ysWindow::WindowStyle::Fullscreen);
                 m_infoCluster->setLogMessage("Entered fullscreen mode");
@@ -383,7 +389,8 @@ void EngineSimApplication::run() {
 
         updateScreenSizeStability();
 
-        processEngineInput();
+        if (tuning) applyTunerInput();
+        else processEngineInput();
 
         if (m_engine.ProcessKeyDown(ysKey::Code::Insert) &&
             m_engine.GetGameWindow()->IsActive()) {
@@ -400,6 +407,7 @@ void EngineSimApplication::run() {
         }
 
         if (!m_paused || m_engine.ProcessKeyDown(ysKey::Code::Right)) {
+            m_tuner.update(clamp(m_engine.GetFrameLength(), 1 / 1000.0f, 1 / 20.0f));
             process(m_engine.GetFrameLength());
         }
 
@@ -408,6 +416,7 @@ void EngineSimApplication::run() {
         renderScene();
 
         m_engine.EndFrame();
+        m_tuner.render();
 
         if (isRecording()) {
             recordFrame();
@@ -422,6 +431,8 @@ void EngineSimApplication::run() {
 }
 
 void EngineSimApplication::destroy() {
+    m_tuner.setSimulator(nullptr, "");
+    m_tuner.destroy();
     m_shaderSet.Destroy();
 
     m_engine.GetDevice()->DestroyGPUBuffer(m_geometryVertexBuffer);
@@ -440,6 +451,7 @@ void EngineSimApplication::loadEngine(
     Transmission *transmission)
 {
     destroyObjects();
+    m_tuner.setSimulator(nullptr, "");
 
     if (m_simulator != nullptr) {
         m_simulator->releaseSimulation();
@@ -501,6 +513,7 @@ void EngineSimApplication::loadEngine(
         waveFile.DestroyInternalBuffer();
     }
 
+    m_tuner.setSimulator(dynamic_cast<PistonEngineSimulator *>(m_simulator), engine->getName());
     m_simulator->startAudioRenderingThread();
 }
 
@@ -660,6 +673,22 @@ void EngineSimApplication::loadScript() {
 
     loadEngine(engine, vehicle, transmission);
     refreshUserInterface();
+}
+
+void EngineSimApplication::applyTunerInput() {
+    if (m_iceEngine == nullptr) return;
+    const TunerWindow::Driver driver = m_tuner.takeDriver();
+    m_lastMouseWheel = m_engine.GetMouseWheel();
+    m_targetSpeedSetting = m_speedSetting = driver.throttle;
+    m_iceEngine->setSpeedControl(m_speedSetting);
+    m_simulator->m_starterMotor.m_enabled = driver.starter;
+    m_clutchPressure = m_targetClutchPressure = 1.0;
+    m_simulator->getTransmission()->setClutchPressure(1.0);
+    IgnitionModule *ignition = m_iceEngine->getIgnitionModule();
+    if (driver.ignition) ignition->m_enabled = !ignition->m_enabled;
+    if (driver.gearChange != 0) {
+        m_simulator->getTransmission()->changeGear(m_simulator->getTransmission()->getGear() + driver.gearChange);
+    }
 }
 
 void EngineSimApplication::processEngineInput() {

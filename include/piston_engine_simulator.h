@@ -17,6 +17,8 @@
 #include "engine_noise.h"
 #include "fuel_injector.h"
 #include "idle_controller.h"
+#include "ecu.h"
+#include "engine_thermal.h"
 
 #include "scs.h"
 
@@ -59,6 +61,8 @@ class PistonEngineSimulator : public Simulator {
         };
         // "outside", "exhaust", "intake" (open air box) "engine" or "turbo" (0.3 m from it)
         void setMicrophone(const std::string &position);
+        EngineThermal &getThermal() { return m_thermal; }
+        Ecu *getEcu() { return &m_ecu; }
 
         void setFluidSimulationSteps(int steps) { m_fluidSimulationSteps = steps; }
         int getFluidSimulationSteps() const { return m_fluidSimulationSteps; }
@@ -133,6 +137,11 @@ class PistonEngineSimulator : public Simulator {
         Microphone m_microphone;
         double m_airbox = 0;                    // state of the air box filter
         IdleController m_idle;
+        Ecu m_ecu;
+        EngineThermal m_thermal;
+        double m_crankFriction = 0;
+        void updateTemperature(double dt);
+        void injectNitrous(double dt);
 
         int m_fluidSimulationSteps;
         StepWorkers m_workers;

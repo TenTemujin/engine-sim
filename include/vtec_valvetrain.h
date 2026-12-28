@@ -33,6 +33,9 @@ public:
     virtual Camshaft *getActiveIntakeCamshaft() override;
     virtual Camshaft *getActiveExhaustCamshaft() override;
 
+    virtual double getSwitchSpeed() const override { return m_minRpm; }
+    virtual void setSwitchSpeed(double speed) override { m_minRpm = speed; }
+
 private:
     bool isVtecEnabled() const;
 

@@ -24,6 +24,11 @@ class Vehicle {
         // On a chassis dynamometer the wheels only turn the rollers. Mass is what
         // the rollers feel like to the wheels, before a gear is engaged.
         void placeOnRollers(double mass) { m_mass = mass; m_dragCoefficient = 0; }
+        void setLoad(double mass, double dragCoefficient, double rollingResistance) {
+            m_mass = mass;
+            m_dragCoefficient = dragCoefficient;
+            m_rollingResistance = rollingResistance;
+        }
         inline double getMass() const { return m_mass; }
         inline double getRollingResistance() const { return m_rollingResistance; }
         inline double getDragCoefficient() const { return m_dragCoefficient; }

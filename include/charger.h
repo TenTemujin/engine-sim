@@ -94,6 +94,7 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
         double getSpeed() const { return m_speed; }                 // of the wheel or rotor, rad/s
         double getMassFlow() const { return m_flow * m_params.count; }
         double getWastegate() const { return m_wastegate; }
+        void setBoost(double boost) { m_params.boost = boost; }     // Pa above the air outside
         double getBlowOff() const { return m_blowOff; }
         double getPower() const { return m_power; }                 // into the air, W
         double getOutletTemperature() const { return m_outletTemperature; }

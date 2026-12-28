@@ -40,6 +40,7 @@ class IgnitionModule : public Part {
             double angle = 0;
             bool ignitionEvent = false;
             bool enabled = false;
+            double trim = 0;        // rad, more advance for this cylinder only
         };
 
     public:
@@ -58,6 +59,13 @@ class IgnitionModule : public Part {
 
         double getTimingAdvance();
         double getRevLimit() const { return m_revLimit; }
+        void setRevLimit(double speed) { m_revLimit = speed; }
+        // A control unit takes the place of the timing curve and of the boost retard
+        void setAdvance(double advance) { m_mapAdvance = advance; m_hasMap = true; }
+        void clearAdvance() { m_hasMap = false; }
+        void setCylinderTrim(int cylinder, double advance) { m_plugs[cylinder].trim = advance; }
+        // What the script says for a speed in rad/s and a boost in Pa
+        double getBaseAdvance(double speed, double boost) const;
         Limiter getLimiter() const { return m_limiter; }
         void setLimiter(Limiter limiter) { m_limiter = limiter; }
         bool isLimiting() const { return m_revLimitTimer > 0; }     // of the hard types
@@ -67,6 +75,7 @@ class IgnitionModule : public Part {
         // Somebody else cuts the fuel for the limiters that need it. Without that they
         // all cut the spark.
         bool m_limitWithFuel = false;
+        bool m_cut = false;            // no spark at all, for a gear change or an emergency
         double m_overrunTrim = 0.0;    // The same, late spark for a burble
         void setBoost(double pressure) { m_boostTrim = -m_boostRetard * pressure / units::pressure(1.0, units::bar); }
         // Knock control: every knock takes some advance away, it comes back slowly
@@ -82,6 +91,8 @@ class IgnitionModule : public Part {
         Limiter m_limiter = Limiter::SoftFuel;
         double m_limiterRange = units::rpm(150.0);
         double m_boostRetard = 0.0, m_boostTrim = 0.0, m_knockTrim = 0.0;
+        double m_mapAdvance = 0.0;
+        bool m_hasMap = false;
         double m_limiterTrim = 0.0, m_cutShare = 0.0, m_cutSum = 0.0;
         std::minstd_rand m_generator;
 

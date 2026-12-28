@@ -303,6 +303,9 @@ void PistonEngineSimulator::placeAndInitialize() {
     else {
         for (int i = 0; i < m_engine->getIntakeCount(); ++i) m_engine->getIntake(i)->m_airOnly = false;
     }
+    m_thermal.initialize(m_engine->getDisplacement());
+    m_crankFriction = m_crankshaftFrictionConstraints[0].m_maxTorque;
+    m_ecu.initialize(m_engine, m_injectors.empty() ? 0.0 : m_injectors[0].getFlow());
 
     // About one thread per cylinder, a few more for collectors and ducts. Leaves
     // processors to audio and graphics.
@@ -425,6 +428,14 @@ void PistonEngineSimulator::simulateStep_() {
     }
 
     updateBoost(timestep);
+    updateTemperature(timestep);
+    Ecu::Sensors sensors;
+    sensors.engineTemperature = m_thermal.temperature;
+    if (m_engine->getIntakeCount() > 0) {
+        sensors.airTemperature = m_engine->getIntake(0)->m_system.temperature() - units::celcius(0.0);
+    }
+    if (m_transmission != nullptr) sensors.gear = m_transmission->getGear();
+    m_ecu.update(timestep, sensors);
     im->update(timestep);
 
     // Phasers go to their idle position at low speed
@@ -433,11 +444,18 @@ void PistonEngineSimulator::simulateStep_() {
         1 - clamp((std::abs(m_engine->getSpeed()) / idleSpeed - 1.5) / 1.5);
     for (int i = 0; i < m_engine->getCylinderBankCount(); ++i) {
         CylinderHead *head = m_engine->getHead(i);
+        if (m_ecu.isActive() && m_ecu.hasPhasers()) {
+            const double speed = m_ecu.channels().speed, degree = units::angle(1.0, units::deg);
+            head->getIntakeCamshaft()->movePhase(degree * m_ecu.settings.intakeCam.sample(speed), timestep);
+            head->getExhaustCamshaft()->movePhase(degree * m_ecu.settings.exhaustCam.sample(speed), timestep);
+            continue;
+        }
         head->getIntakeCamshaft()->updatePhase(idlePosition, timestep);
         head->getExhaustCamshaft()->updatePhase(idlePosition, timestep);
     }
 
     injectFuel(timestep);
+    injectNitrous(timestep);
 
     const int cylinderCount = m_engine->getCylinderCount();
     for (int i = 0; i < cylinderCount; ++i) {
@@ -523,7 +541,10 @@ void PistonEngineSimulator::updateBoost(double dt) {
 
     // A knock sensor needs a control unit
     for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
-        if (m_engine->getChamber(i)->popKnock() && m_engine->hasFuelInjection()) ignition->knock();
+        if (!m_engine->getChamber(i)->popKnock()) continue;
+        m_ecu.onKnock();
+        const bool controlled = !m_ecu.isActive() || m_ecu.settings.knockControl;
+        if (m_engine->hasFuelInjection() && controlled) ignition->knock();
     }
 }
 
@@ -628,17 +649,61 @@ void PistonEngineSimulator::setMicrophone(const std::string &position) {
     else m_microphone = Microphone();
 }
 
+void PistonEngineSimulator::updateTemperature(double dt) {
+    double heat = 0;
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) heat += m_engine->getChamber(i)->takeWallHeat();
+    const Ecu::Channels &c = m_ecu.channels();
+    const double airSpeed = (m_vehicle != nullptr) ? std::abs(m_vehicle->getSpeed()) : 0.0;
+    m_thermal.update(heat, airSpeed, 0.6 * c.fan1 + 0.4 * c.fan2, dt);
+
+    const double friction = m_thermal.filmFriction();
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
+        CombustionChamber *chamber = m_engine->getChamber(i);
+        chamber->m_wallTemperature = units::celcius(m_thermal.temperature);
+        chamber->m_filmFactor = friction;
+    }
+
+    // The compressor of the air conditioning hangs on the crankshaft
+    constexpr double compressor = 12.0;     // Nm
+    const double torque = m_crankFriction + (m_ecu.drivesAirConditioning() ? compressor : 0.0);
+    m_crankshaftFrictionConstraints[0].m_maxTorque = torque;
+    m_crankshaftFrictionConstraints[0].m_minTorque = -torque;
+}
+
+void PistonEngineSimulator::injectNitrous(double dt) {
+    // A wet system: the nozzle in every runner brings the petrol for its oxygen along
+    const double flow = m_ecu.isActive() ? m_ecu.nitrousFlow() : 0.0;
+    if (flow <= 0) return;
+
+    constexpr double evaporation = 11.0E3, lambda = 0.85;   // J/mol, estimate for the cold spray
+    const double n = flow / 44.013E-3 / m_engine->getCylinderCount() * dt;
+    const double fuel = 0.5 * n / (lambda * m_engine->getFuel()->getMolecularAfr());
+    for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
+        // N2O is one N2 and half an O2
+        GasSystem &port = m_engine->getChamber(i)->m_intakeRunnerAndManifold;
+        const double total = 1.5 * n + fuel;
+        const double energy = 0.5 * port.degreesOfFreedom() * constants::R * units::celcius(15.0);
+        port.gainN(total, energy, { fuel / total, n / total, 0.5 * n / total });
+        if (port.temperature() > units::celcius(-20.0)) port.changeEnergy(-evaporation * n);
+    }
+}
+
 void PistonEngineSimulator::injectFuel(double dt) {
     if (m_injectors.empty()) return;
+    if (const double prime = m_ecu.takePrime()) {
+        for (FuelInjector &injector : m_injectors) injector.prime(1E-3 * prime);
+    }
 
     // Coming down from speed with a closed throttle needs no fuel
     const double speed = std::abs(m_engine->getSpeed()), idle = m_engine->getIdleSpeed();
     IgnitionModule *ignition = m_engine->getIgnitionModule();
     const bool closed = m_engine->getThrottle() > 0.999;
-    const double cutAbove = std::fmax(2.4 * idle, units::rpm(1800));
-    const double resumeBelow = std::fmax(1.8 * idle, units::rpm(1300));
     m_overrun = (closed && idle > 0) ? m_overrun + dt : 0.0;
-    if (m_overrun > 0.3 && speed > cutAbove) m_overrunCut = true;
+    const bool tuned = m_ecu.isActive();
+    const Ecu::Settings &tune = m_ecu.settings;
+    const double cutAbove = std::fmax(tuned ? units::rpm(tune.overrunSpeed) : 2.4 * idle, tuned ? 1.5 * idle : units::rpm(1800));
+    const double resumeBelow = tuned ? std::fmax(0.75 * cutAbove, 1.3 * idle) : std::fmax(1.8 * idle, units::rpm(1300));
+    if (m_overrun > (tuned ? tune.overrunDelay : 0.3) && speed > cutAbove && (!tuned || tune.overrunCut)) m_overrunCut = true;
     // The fuel takes a few cycles to come back, a free engine that drops fast
     // needs it earlier than a car that rolls out in gear
     constexpr double lookAhead = 0.4;     // s
@@ -653,10 +718,16 @@ void PistonEngineSimulator::injectFuel(double dt) {
     const IgnitionModule::Limiter limiter = ignition->getLimiter();
     const bool softLimiter = limiter == IgnitionModule::Limiter::SoftFuel;
     const bool limiterCut = (softLimiter && speed > 1.01 * limit)
-        || (limiter == IgnitionModule::Limiter::HardFuel && ignition->isLimiting());
+        || (limiter == IgnitionModule::Limiter::HardFuel && ignition->isLimiting())
+        || (tuned && tune.boostCut > 0 && m_boost > tune.boostCut * units::pressure(1.0, units::bar));
     constexpr double burbleTime = 2.0, burbleRetard = units::angle(38.0, units::deg);
     const bool burble = m_overrunCut && m_overrun < burbleTime && m_engine->getOverrunBurble() > 0;
     ignition->m_overrunTrim = burble ? -burbleRetard : 0.0;
+    m_ecu.setFuelCut(m_overrunCut || limiterCut);
+    const bool fromMap = tuned && tune.fuelMode == Ecu::FuelMode::Map;
+    const double mapPulse = fromMap ? 1E-3 * m_ecu.wantedPulse(m_ecu.channels().map) : -1.0;
+    const double tunedLambda = tuned ? m_ecu.wantedLambda() : 0.0;
+    const double injectorFlow = tuned ? tune.injectorFlow : m_ecu.factoryInjectorFlow();
 
     for (int i = 0; i < m_engine->getCylinderCount(); ++i) {
         CombustionChamber *chamber = m_engine->getChamber(i);
@@ -673,10 +744,18 @@ void PistonEngineSimulator::injectFuel(double dt) {
         // Close to stoichiometric at part load, enriched at full load
         const double load = clamp((m_injectors[i].load() - 0.55) / 0.15);
         in.lambda = std::fmax(intake->m_targetLambda, 0.98) * (1 - load) + intake->m_targetLambda * load;
+        const double share = m_ecu.cylinderFuel(i);
+        if (tuned) in.lambda = tunedLambda / std::fmax(share, 0.05);
+        in.scale = m_ecu.fuelScale();
+        in.pulseOffset = 1E-3 * m_ecu.pulseOffset();
+        in.delay = m_ecu.injectionDelay();
+        in.engineTemperature = m_thermal.temperature;
         // A cold port keeps some of the fuel while the starter turns the engine
-        if (idle > 0 && speed < 0.5 * idle) in.lambda = std::fmin(in.lambda, 0.8);
+        const bool cranking = idle > 0 && speed < 0.5 * idle;
+        if (!tuned && cranking) in.lambda = std::fmin(in.lambda, 0.8);
         // More of it against knock and for the turbine under boost
-        in.lambda -= 0.06 * clamp(m_boost / units::pressure(1.0, units::bar), 0.0, 1.5);
+        if (!tuned) in.lambda -= 0.06 * clamp(m_boost / units::pressure(1.0, units::bar), 0.0, 1.5);
+        in.mapPulse = fromMap ? share * mapPulse : -1.0;
         // Burble: right after the lift some cylinders still get fuel. With the spark
         // far too late it burns on its way out and cracks in the exhaust.
         in.cut = (m_overrunCut && !(burble && m_burbleChance(m_burbleGenerator) < m_engine->getOverrunBurble()))
@@ -685,13 +764,16 @@ void PistonEngineSimulator::injectFuel(double dt) {
         const bool burnt = chamber->m_flameEvent.burnedFraction > 0.95;
         in.measuredLambda = (burnt && !m_overrunCut && !limiterCut) ? chamber->lastEventLambda() : 0.0;
 
+        m_injectors[i].setFlow(injectorFlow);
         const double fuel = m_injectors[i].update(in);
+        if (m_injectors[i].opened()) m_ecu.onPulse(1E3 * m_injectors[i].pulse());
         if (m_engine->hasDirectInjection()) {
             // Follows the air into the cylinder once the exhaust valve is shut
             if (!m_injectors[i].fires() || head->exhaustValveLift(cylinder) > 5E-5) continue;
             GasSystem &gas = chamber->m_system;
-            const double wanted =
-                gas.n_o2() / (in.lambda * m_engine->getFuel()->getMolecularAfr()) - gas.n_fuel();
+            const double needed = fromMap
+                ? m_injectors[i].dose() * (1 - FuelInjector::lostShare(m_thermal.temperature)) : gas.n_o2() / (in.lambda * m_engine->getFuel()->getMolecularAfr());
+            const double wanted = needed - gas.n_fuel();
             if (in.valveLift <= 5E-5 || wanted <= 0) continue;
 
             // The liquid takes its heat of evaporation from the charge

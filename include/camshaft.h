@@ -49,6 +49,9 @@ class Camshaft : public Part {
         double getAdvance() const { return m_advance; }
         // Moves the phaser towards its idle position (1) or the base timing (0)
         void updatePhase(double idlePosition, double dt);
+        // The same towards any angle, in radians of the crankshaft
+        void movePhase(double phase, double dt);
+        double getIdleAdvance() const { return m_idleAdvance; }
         double getPhase() const { return m_phase; }
         double getBaseRadius() const { return m_baseRadius; }
 

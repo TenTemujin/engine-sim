@@ -43,6 +43,33 @@ set_property(TARGET gtest PROPERTY FOLDER "gtest")
 set_property(TARGET gtest_main PROPERTY FOLDER "gtest")
 
 # ========================================================
+# Window with the control unit and the dynamometer: Dear ImGui and ImPlot (MIT)
+
+FetchContent_Declare(imgui URL https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.zip)
+FetchContent_Declare(implot URL https://github.com/epezent/implot/archive/refs/tags/v1.1.zip)
+FetchContent_MakeAvailable(imgui implot)
+
+add_library(tuner-ui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
+    ${implot_SOURCE_DIR}/implot.cpp
+    ${implot_SOURCE_DIR}/implot_items.cpp
+    src/tuner_window.cpp
+    include/tuner_window.h
+)
+target_include_directories(tuner-ui
+    PUBLIC ${imgui_SOURCE_DIR} ${implot_SOURCE_DIR} dependencies/submodules)
+target_link_libraries(tuner-ui
+    engine-sim d3d11 dxgi comdlg32)
+if (MSVC)
+    target_compile_options(tuner-ui PRIVATE /utf-8)
+endif ()
+
+# ========================================================
 
 add_library(engine-sim STATIC
     # Source files
@@ -59,6 +86,8 @@ add_library(engine-sim STATIC
     src/derivative_filter.cpp
     src/direct_throttle_linkage.cpp
     src/dynamometer.cpp
+    src/dyno_session.cpp
+    src/ecu.cpp
     src/engine.cpp
     src/exhaust_network.cpp
     src/exhaust_system.cpp
@@ -110,6 +139,8 @@ add_library(engine-sim STATIC
     include/derivative_filter.h
     include/direct_throttle_linkage.h
     include/dynamometer.h
+    include/dyno_session.h
+    include/ecu.h
     include/engine.h
     include/exhaust_network.h
     include/exhaust_system.h
@@ -168,6 +199,11 @@ endif ()
 
 target_include_directories(engine-sim
     PUBLIC dependencies/submodules)
+
+if (MSVC)
+    # Texts of the tuning interface
+    target_compile_options(engine-sim PRIVATE /utf-8)
+endif ()
 
 if (PIRANHA_ENABLED)
     add_library(engine-sim-script-interpreter STATIC
@@ -303,7 +339,9 @@ add_executable(engine-sim-app WIN32
 
 target_link_libraries(engine-sim-app
     engine-sim
+    tuner-ui
 )
+target_compile_definitions(engine-sim-app PRIVATE NOMINMAX)
 
 if (DTV)
     target_link_libraries(engine-sim-app
@@ -339,6 +377,7 @@ add_executable(engine-sim-test
     test/synthesizer_tests.cpp
     test/pipe_1d_tests.cpp
     test/charger_tests.cpp
+    test/ecu_tests.cpp
     test/exhaust_network_tests.cpp
 )
 

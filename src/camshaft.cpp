@@ -40,9 +40,13 @@ void Camshaft::destroy() {
 }
 
 void Camshaft::updatePhase(double idlePosition, double dt) {
+    movePhase(idlePosition * m_idleAdvance, dt);
+}
+
+void Camshaft::movePhase(double phase, double dt) {
     // Oil pressure moves it at about 150 degrees of the crankshaft per second
     constexpr double slewRate = units::angle(150.0, units::deg);
-    const double change = idlePosition * m_idleAdvance - m_phase;
+    const double change = phase - m_phase;
     m_phase += std::fmax(-slewRate * dt, std::fmin(slewRate * dt, change));
 }
 

@@ -317,9 +317,11 @@ void CombustionChamber::flow(double dt) {
         cylinderHeight * constants::pi * m_head->getCylinderBank()->getBore()
         + m_cylinderCrossSectionSurfaceArea * 2;
 
-    const double dT = units::celcius(90.0) - m_system.temperature();
+    const double dT = m_wallTemperature - m_system.temperature();
 
-    m_system.changeEnergy(dT * cylinderSurfaceArea * m_heatTransferCoefficient * dt);
+    const double wallHeat = dT * cylinderSurfaceArea * m_heatTransferCoefficient * dt;
+    m_system.changeEnergy(wallHeat);
+    m_wallHeat -= wallHeat;
     // Gas that comes in brings what it holds at its temperature, gas that
     // leaves takes its share
     const auto moveHotGas = [this](double n0, double inflow, double T) {
@@ -587,10 +589,10 @@ double CombustionChamber::calculateFilmFriction() const {
     // evenly over the four strokes. friction_k scales it, 0.06 is the default.
     const double S_p = calculateMeanPistonSpeed();
     const double fmep =
-        units::pressure(0.4, units::bar)
-        + 0.005 * calculateFiringPressure()
-        + units::pressure(0.09, units::bar) * S_p
-        + units::pressure(0.0009, units::bar) * S_p * S_p;
+        0.005 * calculateFiringPressure()
+        + m_filmFactor * (units::pressure(0.4, units::bar)
+            + units::pressure(0.09, units::bar) * S_p
+            + units::pressure(0.0009, units::bar) * S_p * S_p);
 
     return (m_frictionModel.frictionCoeff / 0.06)
         * fmep * m_cylinderCrossSectionSurfaceArea / 4;

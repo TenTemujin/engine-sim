@@ -50,6 +50,19 @@ charger turbo(
 
 The turbine sits inside the exhaust pipe and takes its work from the pulses. Lag, surge, the wastegate, the blow-off valve and the torque a supercharger costs follow from the sizes. The blow-off valve has a piston, a spring and a hose to the manifold: `blow_off_diameter` (0 = no valve, the compressor surges on every lift), `blow_off_spring` and `blow_off_to_atmosphere`. The wastegate is internal by default, its gas joins the exhaust behind the turbine. `external_wastegate: true` puts it on the manifold with an open pipe of its own (`wastegate_pipe_length`, `wastegate_pipe_diameter`), which is loud under boost. The 2JZ-GTE example takes it as `main(external_wastegate: true)`. Compressors whistle with the shaft and the blades and rush when they stall. The compressor map is fitted to the one Garrett publishes for the GT2860RS. All inputs are in `es/objects/objects.mr`, two examples in `assets/engines/forced-induction`.
 
+**Tuning window and dynamometer**
+
+`F5` opens a second window with a control unit, a chassis dynamometer and a data logger. Its texts are in Portuguese. The layout follows the tuning software and dynamometer software that Brazilian workshops use. It is an independent simulator, not made or endorsed by FuelTech or Servitec, and it does not read their files.
+
+- Control unit: fuel and ignition maps with their corrections, closed loop, idle, rev limiter with five kinds of cut, boost, cams, nitrous, two-step, launch functions, fans and alerts. It is off until you click `ECU original` in the `Início` tab, which then reads `ECU ativa`. Until then the engine runs with the settings of its script. Tunes are saved as text files.
+- Dynamometer: roller pull, brake in steps, or hold at one speed, with ISO 1585, SAE J1349, DIN 70020 and JIS D1001 corrections and CSV export. The weather fields change only the correction factor, not the air the engine breathes.
+- Data logger: channels over time, zoom and CSV export.
+- The engine now warms up: coolant and oil temperature change friction, fuel evaporation and idle.
+
+Not simulated: wheel slip (so no traction control), fuel and oil pressure, electronic throttle maps, multi-stage nitrous and free assignment of inputs and outputs.
+
+The window uses [Dear ImGui](https://github.com/ocornut/imgui) and [ImPlot](https://github.com/epezent/implot) (both MIT License). CMake downloads them during configuration.
+
 **Known limits**
 
 - The shares of the compressor power that turn into sound are estimates.
@@ -99,6 +112,7 @@ The UI is extremely minimalistic and there are only a few controls used to inter
 | Space + Scroll | Fine throttle adjustment |
 | 1, 2, 3, 4, 5 | Simulation time warp |
 | Tab | Change screen |
+| F5 | Open or close the tuning window (from the main window) |
 
 ### Using the RPM hold
 The RPM hold feature will hold the engine at a specific RPM and also measure the engine's horsepower and torque at that RPM. You can enable RPM hold by pressing the `H` key. **You must then enable the dynomometer** (press the `D` key) in order for the RPM hold to take effect. To change the hold speed, hold the `G` key and scroll with the mouse wheel. The RPM hold will be shown on the `DYNO. SPEED` gauge in the lower left of the screen.

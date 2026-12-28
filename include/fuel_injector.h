@@ -24,6 +24,11 @@ class FuelInjector {
             double measuredLambda;      // in the cylinder before the last spark, 0 if it is not known
             bool cut;                   // no new injection starts
             bool cutEverySecond;        // softer: only every other cycle
+            double mapPulse = -1;       // s, opening time from a map. Below 0: worked out here
+            double scale = 1;           // on the fuel that is worked out here
+            double pulseOffset = 0;     // s, error of the dead time the control unit counts with
+            double delay = 0;           // s from the closing intake valve to the injection
+            double engineTemperature = 90;      // degrees Celsius
         };
 
         // displacement of the cylinder in m^3, redline in rad/s
@@ -41,6 +46,11 @@ class FuelInjector {
             m_trims.fill(1.0);
             m_pressure = units::pressure(1.0, units::atm);
         }
+
+        // Fuel on the port wall before the engine turns, s of opening time
+        void prime(double pulse) { m_film += pulse * m_flow; }
+        // Share that a cold engine never evaporates: it ends up in the oil
+        static double lostShare(double engineTemperature) { return 0.35 * clamp((60 - engineTemperature) / 80); }
 
         // Fuel vapour that gets into the port in this step, in mol
         double update(const Inputs &in) {
@@ -70,7 +80,10 @@ class FuelInjector {
                 }
                 m_skip = !m_skip;
                 const bool cut = in.cut || (in.cutEverySecond && m_skip);
-                const double fuel = cut ? 0.0 : m_trims[m_range] * fuelFor(filling * expected, in.lambda);
+                const double wanted = (in.mapPulse >= 0)
+                    ? in.mapPulse * m_flow : in.scale * m_trims[m_range] * fuelFor(filling * expected, in.lambda);
+                const double fuel = cut ? 0.0 : std::fmax(wanted + in.pulseOffset * m_flow, 0.0);
+                m_wait = in.delay;
                 m_open = fuel / m_flow;
                 m_injecting = fuel > 0;
                 m_dose = fuel;
@@ -79,7 +92,9 @@ class FuelInjector {
             // The throttle may have opened since then. A second, short pulse makes
             // up for the air that comes on top, before and while the valve is open
             if (m_dose > 0 && in.valveLift > seated) {
-                const double needed = m_trims[m_range] * fuelFor(filling * reference(in.manifoldPressure), in.lambda);
+                const double needed = (in.mapPulse >= 0)
+                    ? in.mapPulse * m_flow
+                    : in.scale * m_trims[m_range] * fuelFor(filling * reference(in.manifoldPressure), in.lambda);
                 if (needed > 1.1 * m_dose) {
                     m_open += (needed - m_dose) / m_flow;
                     m_dose = needed;
@@ -88,11 +103,13 @@ class FuelInjector {
 
             m_lastLift = in.valveLift;
 
-            const double time = std::fmin(m_open, in.dt);
+            m_wait -= in.dt;
+            const double time = (m_wait > 0) ? 0.0 : std::fmin(m_open, in.dt);
             m_open -= time;
-            const double spray = m_flow * time;
+            const double spray = m_flow * time * (1 - lostShare(in.engineTemperature));
 
-            constexpr double wetting = 0.2, evaporation = 0.12;     // share, s
+            const double cold = clamp((90 - in.engineTemperature) / 110);
+            const double wetting = 0.2 + 0.25 * cold, evaporation = 0.12 * (1 + 2 * cold);     // share, s
             m_film += wetting * spray;
             const double vapour = m_film * in.dt / (evaporation + in.dt);
             m_film -= vapour;
@@ -103,8 +120,14 @@ class FuelInjector {
         double load() const { return m_fillings[m_range] * m_pressure / units::pressure(1.0, units::atm); }
         bool fires() const { return m_dose > 0; }       // this cycle is not cut
         bool opened() const { return m_injecting; }     // in the last step
+        double dose() const { return m_dose; }          // mol, for this cycle
+        double pulse() const { return m_dose / m_flow; }    // s
+        // Petrol of 114 g/mol and 0.74 kg/l
+        double getFlow() const { return m_flow / FlowUnit; }    // cc/min
+        void setFlow(double flow) { m_flow = std::fmax(flow, 1.0) * FlowUnit; }
 
     protected:
+        static constexpr double FlowUnit = 0.74E-3 / 0.11423 / 60;
         double reference(double pressure) const {
             return pressure * m_displacement / (constants::R * units::celcius(40.0));
         }
@@ -120,7 +143,7 @@ class FuelInjector {
         int m_range = 0;
         double m_pressure = 0, m_air = 0;
         double m_dose = 0;      // mol, for this cycle
-        double m_open = 0, m_film = 0, m_lastLift = 0;
+        double m_open = 0, m_wait = 0, m_film = 0, m_lastLift = 0;
         bool m_injecting = false, m_skip = false;
 };
 

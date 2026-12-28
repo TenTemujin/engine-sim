@@ -22,6 +22,7 @@
 #include "info_cluster.h"
 #include "application_settings.h"
 #include "transmission.h"
+#include "tuner_window.h"
 
 #include "delta.h"
 #include "dtv.h"
@@ -148,6 +149,9 @@ class EngineSimApplication {
         MixerCluster *m_mixerCluster;
         InfoCluster *m_infoCluster;
         SimulationObject::ViewParameters m_viewParameters;
+
+        TunerWindow m_tuner;
+        void applyTunerInput();
 
         bool m_paused;
 

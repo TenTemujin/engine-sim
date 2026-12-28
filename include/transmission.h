@@ -26,6 +26,8 @@ class Transmission {
             Engine *engine);
         void changeGear(int newGear);
         inline int getGear() const { return m_gear; }
+        int getGearCount() const { return m_gearCount; }
+        double getGearRatio(int gear) const { return m_gearRatios[gear]; }
         inline void setClutchPressure(double pressure) { m_clutchPressure = pressure; }
         inline double getClutchPressure() const { return m_clutchPressure; }
 

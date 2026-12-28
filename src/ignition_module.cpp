@@ -77,7 +77,7 @@ void IgnitionModule::update(double dt) {
         const double advance = getTimingAdvance();
 
         for (int i = 0; i < m_cylinderCount; ++i) {
-            double adjustedAngle = positiveMod(m_plugs[i].angle - advance, fourPi);
+            double adjustedAngle = positiveMod(m_plugs[i].angle - advance - m_plugs[i].trim, fourPi);
             const double r0 = m_lastCrankshaftAngle;
             double r1 = cycleAngle;
 
@@ -118,6 +118,7 @@ void IgnitionModule::update(double dt) {
 }
 
 bool IgnitionModule::cutsSpark() {
+    if (m_cut) return true;
     const bool fuelLimiter = m_limiter == Limiter::SoftFuel || m_limiter == Limiter::HardFuel;
     if (fuelLimiter && m_limitWithFuel) return false;
     if (!progressive()) return m_revLimitTimer > 0;
@@ -140,8 +141,13 @@ void IgnitionModule::resetIgnitionEvents() {
 }
 
 double IgnitionModule::getTimingAdvance() {
-    return m_timingCurve->sampleTriangle(-m_crankshaft->m_body.v_theta) + m_timingTrim + m_idleTrim + m_overrunTrim + m_limiterTrim
-        + m_boostTrim + m_knockTrim;
+    const double base = m_hasMap
+        ? m_mapAdvance : m_timingCurve->sampleTriangle(-m_crankshaft->m_body.v_theta) + m_boostTrim;
+    return base + m_timingTrim + m_idleTrim + m_overrunTrim + m_limiterTrim + m_knockTrim;
+}
+
+double IgnitionModule::getBaseAdvance(double speed, double boost) const {
+    return m_timingCurve->sampleTriangle(speed) - m_boostRetard * boost / units::pressure(1.0, units::bar);
 }
 
 IgnitionModule::SparkPlug *IgnitionModule::getPlug(int i) {

@@ -12,6 +12,10 @@ public:
 
     virtual Camshaft *getActiveIntakeCamshaft() = 0;
     virtual Camshaft *getActiveExhaustCamshaft() = 0;
+
+    // Engine speed in rad/s that brings in a second cam profile, 0 = there is none
+    virtual double getSwitchSpeed() const { return 0; }
+    virtual void setSwitchSpeed(double speed) { (void)speed; }
 };
 
 #endif /* ATG_ENGINE_SIM_VALVETRAIN_H */

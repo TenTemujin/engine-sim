@@ -66,6 +66,10 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         Piston *getPiston() const { return m_piston; }
 
         double getFrictionForce() const;
+        // Follow from the coolant: wall in K, friction of the oil film against the warm engine
+        double m_wallTemperature = units::celcius(90.0), m_filmFactor = 1.0;
+        // Heat that went into the walls since the last call, J
+        double takeWallHeat() { const double heat = m_wallHeat; m_wallHeat = 0; return heat; }
         // The end gas lit itself since the last call
         bool popKnock() {
             const bool knocked = m_knocked;
@@ -128,6 +132,7 @@ class CombustionChamber : public atg_scs::ForceGenerator {
         double m_intakeFlowRate;
         double m_exhaustFlowRate;
         double m_heatTransferCoefficient;
+        double m_wallHeat = 0;
         bool m_expanding;
 
         double m_manifoldToRunnerFlowRate;
