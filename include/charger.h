@@ -41,6 +41,10 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
             double turbineEfficiency = 0.72;
             double inertia = 0.0;               // kg m^2, 0 is estimated from the size
             double wastegateArea = 5E-4;        // m^2
+            // false: inside the turbine housing, its gas joins the exhaust behind the wheel.
+            // true: on the manifold, with an open pipe of its own.
+            bool externalWastegate = false;
+            double wastegatePipeLength = 0.5, wastegatePipeDiameter = 0.038;    // m
 
             // Superchargers
             double ratio = 2.0;                 // turns of the wheel or rotor for one of the crankshaft
@@ -73,6 +77,7 @@ class Charger : public atg_scs::ForceGenerator, public ExhaustTurbine {
         // Turbine side, called by the pipe networks of the exhaust
         virtual double turbineFlow(
             double p0, double T0, double p1, double dt, double *workPerMass) override;
+        virtual double externalWastegateArea() const override;
 
         // Once in every simulation step. The engine took this mass out of the charge
         // pipe, manifoldPressure is behind the throttle.

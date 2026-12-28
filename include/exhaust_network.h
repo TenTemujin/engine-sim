@@ -31,6 +31,9 @@ class ExhaustTurbine {
         // Mass flow in kg/s from p0, T0 to p1, and the work taken from every kg
         virtual double turbineFlow(
             double p0, double T0, double p1, double dt, double *workPerMass) = 0;
+        // Open area in m^2 of a wastegate with a pipe of its own, for one exhaust system.
+        // An internal one is part of turbineFlow().
+        virtual double externalWastegateArea() const { return 0.0; }
 };
 
 class ExhaustNetwork {
@@ -42,6 +45,8 @@ class ExhaustNetwork {
             // Sits behind the first section. It has a volute and an outlet of some volume.
             ExhaustTurbine *turbine = nullptr;
             double turbineVolume = 0.6E-3;      // m^3, each of both
+            // Pipe of an external wastegate from the volute to the open air, 0 = none
+            double wastegatePipeLength = 0.0, wastegatePipeDiameter = 0.038;
             double cellSize = 0.04;
             int maxCellsPerPipe = 200;
             double wallTemperature = 700.0;
@@ -117,6 +122,14 @@ class ExhaustNetwork {
         // Sound pressure inside the collector, before the open end
         double collectorPressure() const { return m_collector.front()->pressure(0) - m_params.atmosphericPressure; }
         double outletArea() const { return m_collector.back()->endFaceArea(+1); }
+        // Open end of the wastegate pipe, all zero without one
+        bool hasWastegatePipe() const { return m_wastegatePipe != nullptr; }
+        double wastegateRadiatedPressure() const { return m_wastegateFlowDerivative / (4 * 3.14159265358979323846); }
+        double wastegateMassFlow() const { return m_wastegateMassFlow; }     // kg/s through the valve
+        double wastegateOutletVelocity() const {
+            return hasWastegatePipe() ? m_wastegatePipe->velocity(m_wastegatePipe->cellCount() - 1) : 0.0;
+        }
+        double wastegateOutletArea() const { return hasWastegatePipe() ? m_wastegatePipe->endFaceArea(+1) : 0.0; }
         // Time sound takes from the ports to the open end
         double travelTime() const;
         double outletPressure() const;
@@ -169,8 +182,12 @@ class ExhaustNetwork {
         void applyPortFlux(GasSystem &port, const double *flux, double dt) const;
         void applyNetworkBoundaries(double dt);
         void fillTurbineVolumes(Pipe1D &before, Pipe1D &behind, double dt);
+        void fillFrom(Pipe1D &pipe, int side, GasSystem &volume, double dt);
         void expandThroughTurbine(double dt);
-        GasSystem m_volute, m_turbineOutlet;
+        void expandThroughWastegate(double dt);
+        // Moves up to massFlow * dt between two volumes, work is taken from every kg. Returns kg.
+        double transfer(GasSystem &from, GasSystem &to, double massFlow, double work, double dt);
+        GasSystem m_volute, m_turbineOutlet, m_wastegateOutlet;
         double cflStep() const;
         void syncPipes();
         // Parts of syncPipes(): every boundary between pipes by itself, then every pipe by itself, then the accounts
@@ -180,7 +197,9 @@ class ExhaustNetwork {
         virtual void finishBoundaries();
         virtual void advancePipe(int i);
         virtual void finishSync();
-        virtual int pipeCount() const { return primaryCount() + collectorPipeCount(); }
+        // Primaries, collector, wastegate pipe: the order of advancePipe()
+        const Pipe1D &pipe(int i) const;
+        virtual int pipeCount() const { return primaryCount() + collectorPipeCount() + (hasWastegatePipe() ? 1 : 0); }
         virtual void advanceLockStep(double dt);
         double gammaValue() const { return m_gamma; }
 
@@ -188,6 +207,7 @@ class ExhaustNetwork {
         Parameters m_params;
         std::vector<Primary> m_primaries;
         std::vector<Pipe1D *> m_collector;
+        Pipe1D *m_wastegatePipe = nullptr;
         std::vector<Junction> m_collectorJunctions;
         Junction m_junction;
         std::vector<JunctionEnd> m_junctionEnds;
@@ -209,6 +229,8 @@ class ExhaustNetwork {
         double m_stepOutflow, m_stepTime;
         // The same as outside air pushed away: volume times outside density
         double m_stepDisplaced = 0.0, m_displacedFlow = 0.0, m_displacedFlowDerivative = 0.0;
+        double m_stepWastegate = 0.0, m_wastegateFlow = 0.0, m_wastegateFlowDerivative = 0.0;
+        double m_wastegateMassFlow = 0.0;
         double displacedFlow(const Pipe1D &pipe) const;
         int m_stepSubSteps;
         double m_pending;            // time the ports are ahead of the held pipes (holdPipes)

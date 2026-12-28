@@ -103,6 +103,8 @@ private node t2jz_head {
 }
 
 public node t2jz {
+    // false: inside the turbine housings, true: two valves on the manifold with open pipes
+    input external_wastegate: false;
     alias output __out: engine;
 
     wires wires()
@@ -201,6 +203,9 @@ public node t2jz {
         compressor_flow: 0.16 * units.kg / units.sec,
         turbine_area: 3.6 * units.cm2,
         wastegate_area: 4.0 * units.cm2,
+        external_wastegate: external_wastegate,
+        wastegate_pipe_length: 60.0 * units.cm,
+        wastegate_pipe_diameter: 38.0 * units.mm,
         boost: 72.0 * units.kPa,
         duct_diameter: 48.0 * units.mm,
         charge_volume: 10.0 * units.L,
@@ -399,7 +404,8 @@ private node supra_transmission {
 }
 
 public node main {
-    set_engine(t2jz())
+    input external_wastegate: false;
+    set_engine(t2jz(external_wastegate: external_wastegate))
     set_vehicle(supra_vehicle())
     set_transmission(supra_transmission())
 }

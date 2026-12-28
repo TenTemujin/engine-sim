@@ -319,6 +319,16 @@ void PistonEngineSimulator::placeAndInitialize() {
     m_absorption.assign(exhaustCount, MufflerAbsorption());
     m_turbulence.assign(exhaustCount, PulseTurbulence());
     for (int i = 0; i < exhaustCount; ++i) m_turbulence[i].seed(31 + i);
+    m_wastegateNoise.assign(exhaustCount, FlowNoise());
+    m_wastegateJet.assign(exhaustCount, FlowNoise());
+    m_wastegateTurbulence.assign(exhaustCount, PulseTurbulence());
+    for (int i = 0; i < exhaustCount; ++i) {
+        m_wastegateNoise[i].seed(201 + 3 * i);
+        m_wastegateJet[i].seed(202 + 3 * i);
+        m_wastegateTurbulence[i].seed(203 + 3 * i);
+    }
+    m_wastegateSound.assign(exhaustCount, 0.0);
+    m_lastWastegateSound.assign(exhaustCount, 0.0);
     m_manifoldShell.assign(exhaustCount, ShellNoise());
     m_mufflerShell.assign(exhaustCount, ShellNoise());
     m_lastManifoldPressure.assign(exhaustCount, 0.0);
@@ -611,10 +621,10 @@ Synthesizer::AudioParameters PistonEngineSimulator::getInitialAudioParameters() 
 
 void PistonEngineSimulator::setMicrophone(const std::string &position) {
     // Levels follow from the distance to each source, 1 is a distance of 1 m
-    if (position == "exhaust") m_microphone = { 2.0, 0.08, 900.0, 0.02, 0.2, 0.15f, 0.1 };
-    else if (position == "intake") m_microphone = { 0.1, 2.0, 7000.0, 2.0, 1.5, 0.15f, 1.5 };
-    else if (position == "engine") m_microphone = { 0.2, 1.0, 4000.0, 1.0, 3.0, 0.2f, 1.5 };
-    else if (position == "turbo") m_microphone = { 0.15, 0.6, 4000.0, 0.5, 0.7, 0.15f, 3.3 };
+    if (position == "exhaust") m_microphone = { 2.0, 0.08, 900.0, 0.02, 0.2, 0.15f, 0.1, 0.1 };
+    else if (position == "intake") m_microphone = { 0.1, 2.0, 7000.0, 2.0, 1.5, 0.15f, 0.3, 1.5 };
+    else if (position == "engine") m_microphone = { 0.2, 1.0, 4000.0, 1.0, 3.0, 0.2f, 0.8, 1.5 };
+    else if (position == "turbo") m_microphone = { 0.15, 0.6, 4000.0, 0.5, 0.7, 0.15f, 1.2, 3.3 };
     else m_microphone = Microphone();
 }
 
@@ -844,6 +854,19 @@ void PistonEngineSimulator::writeToSynthesizer() {
             clamp(0.5 * std::abs(U) / diameter, 300.0, 6000.0),
             sampleTime);
 
+        if (network->hasWastegatePipe()) {
+            const double pipeArea = network->wastegateOutletArea(), speed = network->wastegateOutletVelocity();
+            const double pipeDiameter = std::sqrt(4 * pipeArea / constants::pi);
+            m_wastegateSound[i] = network->wastegateRadiatedPressure();
+            m_wastegateTurbulence[i].set(speed, pipeDiameter, sampleTime);
+            m_wastegateNoise[i].set(
+                FlowNoise::pipePower(speed, pipeArea),
+                clamp(0.5 * std::abs(speed) / pipeDiameter, 300.0, 6000.0), sampleTime);
+            // The gas is choked in the valve, at about 600 m/s when it is this hot
+            m_wastegateJet[i].set(
+                FlowNoise::valvePower(network->wastegateMassFlow(), 500.0), 3000.0, sampleTime);
+        }
+
         // Only part of the noise of the valves gets past the bends
         constexpr double transmission = 0.3;
         m_valveNoiseDelay[i].setDelay(network->travelTime() / timestep);
@@ -962,6 +985,13 @@ void PistonEngineSimulator::writeToSynthesizer() {
             const double tail = v * m_pipeNoise[i].f(position);
             sound[i] = m_absorption[i].f(m_turbulence[i].f(sound[i]) + valve);
             sound[i] *= mic.exhaust;
+            if (m_engine->getExhaustSystem(i)->getNetwork()->hasWastegatePipe()) {
+                const double pulse = m_lastWastegateSound[i]
+                    + (m_wastegateSound[i] - m_lastWastegateSound[i]) * position;
+                sound[exhaustSystemCount] += v * mic.wastegate
+                    * (m_wastegateTurbulence[i].f(pulse)
+                        + m_wastegateNoise[i].f(position) + m_wastegateJet[i].f(position));
+            }
             sound[exhaustSystemCount] += mic.exhaust * tail;
             const auto between = [&](double from, double to) { return from + (to - from) * position; };
             const double man = gain * m_manifoldShell[i].f(between(m_lastManifoldPressure[i], m_manifoldPressure[i]));
@@ -980,6 +1010,7 @@ void PistonEngineSimulator::writeToSynthesizer() {
     }
 
     m_lastRunnerPressure = runnerPressure;
+    m_lastWastegateSound = m_wastegateSound;
     m_lastManifoldPressure = m_manifoldPressure;
     m_lastMufflerPressure = m_mufflerPressure;
 

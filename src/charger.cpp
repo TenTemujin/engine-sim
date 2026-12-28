@@ -108,7 +108,7 @@ double Charger::turbineFlow(double p0, double T0, double p1, double dt, double *
 
     const double share = static_cast<double>(m_params.count) / std::max(1, m_exhaustCount);
     const double turbine = share * m_params.turbineArea;
-    const double wastegate = share * m_params.wastegateArea * m_wastegate;
+    const double wastegate = m_params.externalWastegate ? 0.0 : share * m_params.wastegateArea * m_wastegate;
     if (p0 <= p1) return -nozzleFlow(turbine + wastegate, p1, T0, p0);
 
     const double flow = nozzleFlow(turbine + wastegate, p0, T0, p1);
@@ -123,6 +123,11 @@ double Charger::turbineFlow(double p0, double T0, double p1, double dt, double *
     *workPerMass = efficiency * drop * turbine / (turbine + wastegate);
     m_turbineWork += *workPerMass * flow * dt;
     return flow;
+}
+
+double Charger::externalWastegateArea() const {
+    return m_params.externalWastegate
+        ? m_params.wastegateArea * m_wastegate * m_params.count / std::max(1, m_exhaustCount) : 0.0;
 }
 
 void Charger::stepWheel(double dt) {

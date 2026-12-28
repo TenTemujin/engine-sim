@@ -179,7 +179,12 @@ void ExhaustSystem::buildNetwork() {
     };
 
     if (m_charger != nullptr && m_charger->getParameters().type == Charger::Type::Turbo) {
+        const Charger::Parameters &charger = m_charger->getParameters();
         np.turbine = m_charger;
+        if (charger.externalWastegate) {
+            np.wastegatePipeLength = std::max(charger.wastegatePipeLength, 0.05);
+            np.wastegatePipeDiameter = std::max(charger.wastegatePipeDiameter, 0.01);
+        }
         // About as wide as one pipe of the manifold, which keeps the pulses strong.
         // What follows the turbine has the diameter of the collector.
         const double inlet = (p.primaryDiameter > 0) ? 1.1 * p.primaryDiameter : collectorDiameter;

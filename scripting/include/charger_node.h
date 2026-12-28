@@ -44,6 +44,9 @@ namespace es_script {
             addInput("turbine_efficiency", &m_parameters.turbineEfficiency);
             addInput("inertia", &m_parameters.inertia);
             addInput("wastegate_area", &m_parameters.wastegateArea);
+            addInput("external_wastegate", &m_parameters.externalWastegate);
+            addInput("wastegate_pipe_length", &m_parameters.wastegatePipeLength);
+            addInput("wastegate_pipe_diameter", &m_parameters.wastegatePipeDiameter);
             addInput("ratio", &m_parameters.ratio);
             addInput("displacement", &m_parameters.displacement);
             addInput("efficiency", &m_parameters.efficiency);

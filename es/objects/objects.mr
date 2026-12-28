@@ -533,6 +533,11 @@ public node charger => __engine_sim__charger {
     // 0 = estimated from the size
     input inertia [float]: 0.0;
     input wastegate_area [float]: 5.0 * units.cm2;
+    // false = inside the turbine housing, its gas joins the exhaust behind the wheel
+    // true = on the manifold, with an open pipe of its own that has no muffler
+    input external_wastegate [bool]: false;
+    input wastegate_pipe_length [float]: 50.0 * units.cm;
+    input wastegate_pipe_diameter [float]: 38.0 * units.mm;
     // Superchargers: turns of the wheel or rotor for one of the crankshaft
     input ratio [float]: 2.0;
     // for one turn of the rotor

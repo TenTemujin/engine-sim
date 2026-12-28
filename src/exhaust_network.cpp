@@ -63,6 +63,7 @@ ExhaustNetwork::ExhaustNetwork() {
 ExhaustNetwork::~ExhaustNetwork() {
     for (Pipe1D *p : m_collector) delete p;
     m_collector.clear();
+    delete m_wastegatePipe;
 }
 
 int ExhaustNetwork::addPrimary(const PrimarySpec &spec) {
@@ -163,6 +164,25 @@ void ExhaustNetwork::build(const Parameters &params) {
         }
     }
 
+    delete m_wastegatePipe;
+    m_wastegatePipe = nullptr;
+    m_stepWastegate = m_wastegateFlow = m_wastegateFlowDerivative = m_wastegateMassFlow = 0.0;
+    if (params.turbine != nullptr && params.wastegatePipeLength > 0) {
+        Pipe1D::Section s;
+        s.length = params.wastegatePipeLength;
+        s.inletDiameter = s.outletDiameter = params.wastegatePipeDiameter;
+        pp.sections.assign(1, s);
+        pp.waveDamping = params.waveDamping;
+        m_wastegatePipe = new Pipe1D;
+        m_wastegatePipe->initialize(pp);
+
+        // The chamber behind the valve
+        const double volume = 0.2E-3, side = std::cbrt(volume);
+        m_wastegateOutlet.initialize(
+            params.atmosphericPressure, volume, params.initialTemperature, m_volute.mix(), m_dof);
+        m_wastegateOutlet.setGeometry(side, side, 1.0, 0.0);
+    }
+
     m_junctionEnds.clear();
     for (Primary &prim : m_primaries) m_junctionEnds.push_back({ &prim.pipe, +1 });
     m_junctionEnds.push_back({ m_collector[0], -1 });
@@ -183,6 +203,7 @@ void ExhaustNetwork::build(const Parameters &params) {
     m_dxMin = m_collector[0]->cellSize();
     for (const Primary &prim : m_primaries) m_dxMin = std::min(m_dxMin, prim.pipe.cellSize());
     for (const Pipe1D *p : m_collector) m_dxMin = std::min(m_dxMin, p->cellSize());
+    if (hasWastegatePipe()) m_dxMin = std::min(m_dxMin, m_wastegatePipe->cellSize());
     m_built = true;
 }
 
@@ -680,7 +701,7 @@ void ExhaustNetwork::applyNetworkBoundaries(double dt) {
 }
 
 int ExhaustNetwork::boundaryCount() const {
-    return static_cast<int>(m_collector.size()) + 1;
+    return static_cast<int>(m_collector.size()) + 1 + (hasWastegatePipe() ? 1 : 0);
 }
 
 // Every one works on pipe ends of its own, so they can run at the same time
@@ -690,6 +711,11 @@ void ExhaustNetwork::applyBoundary(int i, double dt) {
     }
     else if (i == static_cast<int>(m_collector.size())) {
         m_collector.back()->applyOpenEnd(
+            +1, m_params.atmosphericPressure, m_params.atmosphericTemperature, m_atmScalars);
+    }
+    else if (i > static_cast<int>(m_collector.size())) {
+        fillFrom(*m_wastegatePipe, -1, m_wastegateOutlet, dt);
+        m_wastegatePipe->applyOpenEnd(
             +1, m_params.atmosphericPressure, m_params.atmosphericTemperature, m_atmScalars);
     }
     else if (i == 1 && m_params.turbine != nullptr) {
@@ -702,21 +728,23 @@ void ExhaustNetwork::applyBoundary(int i, double dt) {
 
 // Pipe to volute, turbine outlet to pipe
 void ExhaustNetwork::fillTurbineVolumes(Pipe1D &before, Pipe1D &behind, double dt) {
-    const auto open = [&](Pipe1D &pipe, int side, GasSystem &volume) {
-        const GasSystem::Mix mix = volume.mix();
-        const double scalars[Pipe1D::ScalarCount] = { mix.p_fuel, mix.p_o2 };
-        pipe.applyOpenEnd(side, volume.pressure(), volume.temperature(), scalars);
-        double flux[Pipe1D::FluxCount];
-        pipe.getEndFlux(side, flux);
-        // applyPortFlux() counts what leaves the volume
-        if (side > 0) for (double &f : flux) f = -f;
-        applyPortFlux(volume, flux, dt);
-    };
-    open(before, +1, m_volute);
-    open(behind, -1, m_turbineOutlet);
+    fillFrom(before, +1, m_volute, dt);
+    fillFrom(behind, -1, m_turbineOutlet, dt);
 }
 
-// Wheel and wastegate. Exhaust systems can share a turbocharger: one at a time.
+// Pipe end that opens into a volume
+void ExhaustNetwork::fillFrom(Pipe1D &pipe, int side, GasSystem &volume, double dt) {
+    const GasSystem::Mix mix = volume.mix();
+    const double scalars[Pipe1D::ScalarCount] = { mix.p_fuel, mix.p_o2 };
+    pipe.applyOpenEnd(side, volume.pressure(), volume.temperature(), scalars);
+    double flux[Pipe1D::FluxCount];
+    pipe.getEndFlux(side, flux);
+    // applyPortFlux() counts what leaves the volume
+    if (side > 0) for (double &f : flux) f = -f;
+    applyPortFlux(volume, flux, dt);
+}
+
+// Wheel and internal wastegate. Exhaust systems can share a turbocharger: one at a time.
 void ExhaustNetwork::expandThroughTurbine(double dt) {
     if (m_params.turbine == nullptr) return;
 
@@ -726,11 +754,25 @@ void ExhaustNetwork::expandThroughTurbine(double dt) {
     double work = 0;
     const double massFlow = std::fabs(m_params.turbine->turbineFlow(
         m_volute.pressure(), from.temperature(), m_turbineOutlet.pressure(), dt, &work));
+    transfer(from, to, massFlow, work, dt);
+    if (hasWastegatePipe()) expandThroughWastegate(dt);
+}
 
+// External wastegate: past the wheel into a pipe of its own
+void ExhaustNetwork::expandThroughWastegate(double dt) {
+    const bool forward = m_volute.pressure() > m_wastegateOutlet.pressure();
+    GasSystem &from = forward ? m_volute : m_wastegateOutlet;
+    GasSystem &to = forward ? m_wastegateOutlet : m_volute;
+    const double massFlow = orificeFlow(
+        m_params.turbine->externalWastegateArea(), from.pressure(), from.temperature(), to.pressure());
+    m_wastegateMassFlow = (forward ? 1 : -1) * transfer(from, to, massFlow, 0.0, dt) / dt;
+}
+
+double ExhaustNetwork::transfer(GasSystem &from, GasSystem &to, double massFlow, double work, double dt) {
     // No more than what evens out the pressures
     const double most = 0.45 * from.n() * (1 - to.pressure() / from.pressure());
     const double n = std::fmin(massFlow * dt / m_params.molarMass, std::fmax(most, 0.0));
-    if (!(n > 0)) return;
+    if (!(n > 0)) return 0.0;
 
     const double inside = from.kineticEnergyPerMol();
     const double flowWork = constants::R * from.temperature();
@@ -739,12 +781,14 @@ void ExhaustNetwork::expandThroughTurbine(double dt) {
     from.changeEnergy(-n * flowWork);
     to.gainN(n, inside, mix);
     to.changeEnergy(n * (flowWork - work * m_params.molarMass));
+    return n * m_params.molarMass;
 }
 
 double ExhaustNetwork::cflStep() const {
     double smax = 0.0;
     for (const Primary &prim : m_primaries) smax = std::max(smax, prim.pipe.maxSignalSpeed());
     for (const Pipe1D *p : m_collector) smax = std::max(smax, p->maxSignalSpeed());
+    if (hasWastegatePipe()) smax = std::max(smax, m_wastegatePipe->maxSignalSpeed());
     return m_params.cfl * m_dxMin / std::max(smax, 1.0);
 }
 
@@ -771,17 +815,25 @@ void ExhaustNetwork::prepareSync() {
     }
 }
 
-void ExhaustNetwork::advancePipe(int i) {
+const Pipe1D &ExhaustNetwork::pipe(int i) const {
     const int primaries = primaryCount();
-    (i < primaries ? m_primaries[i].pipe : *m_collector[i - primaries]).advance(m_pending);
+    if (i < primaries) return m_primaries[i].pipe;
+    if (i < primaries + collectorPipeCount()) return *m_collector[i - primaries];
+    return *m_wastegatePipe;
+}
+
+void ExhaustNetwork::advancePipe(int i) {
+    const_cast<Pipe1D &>(pipe(i)).advance(m_pending);
 }
 
 void ExhaustNetwork::finishBoundaries() {
     expandThroughTurbine(m_pending);
     m_stepDisplaced += displacedFlow(*m_collector.back()) * m_pending;
+    if (hasWastegatePipe()) m_stepWastegate += displacedFlow(*m_wastegatePipe) * m_pending;
 }
 void ExhaustNetwork::finishSync() {
     m_stepOutflow += m_collector.back()->endMassFlow(+1) * m_pending;
+    if (hasWastegatePipe()) m_massOut += m_wastegatePipe->endMassFlow(+1) * m_pending;
     ++m_stepSubSteps;
     m_pending = 0.0;
 }
@@ -801,6 +853,11 @@ void ExhaustNetwork::advanceLockStep(double dt) {
         m_stepDisplaced += displacedFlow(*outlet) * dts;
         for (Primary &prim : m_primaries) prim.pipe.advance(dts);
         for (Pipe1D *p : m_collector) p->advance(dts);
+        if (hasWastegatePipe()) {
+            m_stepWastegate += displacedFlow(*m_wastegatePipe) * dts;
+            m_wastegatePipe->advance(dts);
+            m_massOut += m_wastegatePipe->endMassFlow(+1) * dts;
+        }
 
         outflow += outlet->endMassFlow(+1) * dts;
         remaining -= dts;
@@ -841,6 +898,10 @@ void ExhaustNetwork::finishStep() {
     m_displacedFlowDerivative = (displaced - m_displacedFlow) / m_stepTime;
     m_displacedFlow = displaced;
     m_stepDisplaced = 0.0;
+    const double wastegate = m_stepWastegate / m_stepTime;
+    m_wastegateFlowDerivative = (wastegate - m_wastegateFlow) / m_stepTime;
+    m_wastegateFlow = wastegate;
+    m_stepWastegate = 0.0;
     m_collector.back()->setAveragedEndMassFlow(+1, massFlow);
     m_massOut += m_stepOutflow;
     m_lastSubSteps = m_stepSubSteps;
@@ -898,6 +959,8 @@ double ExhaustNetwork::totalMass() const {
     double m = 0.0;
     for (const Primary &prim : m_primaries) m += prim.pipe.totalMass() + prim.fluxSum[0];
     for (const Pipe1D *p : m_collector) m += p->totalMass();
+    if (m_params.turbine != nullptr) m += m_volute.mass() + m_turbineOutlet.mass();
+    if (hasWastegatePipe()) m += m_wastegatePipe->totalMass() + m_wastegateOutlet.mass();
     return m;
 }
 
@@ -905,6 +968,8 @@ double ExhaustNetwork::totalEnergy() const {
     double e = 0.0;
     for (const Primary &prim : m_primaries) e += prim.pipe.totalEnergy() + prim.fluxSum[2];
     for (const Pipe1D *p : m_collector) e += p->totalEnergy();
+    if (m_params.turbine != nullptr) e += m_volute.totalEnergy() + m_turbineOutlet.totalEnergy();
+    if (hasWastegatePipe()) e += m_wastegatePipe->totalEnergy() + m_wastegateOutlet.totalEnergy();
     return e;
 }
 
@@ -912,5 +977,6 @@ int ExhaustNetwork::cellCount() const {
     int n = 0;
     for (const Primary &prim : m_primaries) n += prim.pipe.cellCount();
     for (const Pipe1D *p : m_collector) n += p->cellCount();
+    if (hasWastegatePipe()) n += m_wastegatePipe->cellCount();
     return n;
 }

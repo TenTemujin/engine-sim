@@ -54,6 +54,7 @@ class PistonEngineSimulator : public Simulator {
             double runners = 0.05;      // intake runners through their walls
             double engine = 1.0;
             float room = 0.3f;
+            double wastegate = 0.6;     // open pipe of an external wastegate, under the engine bay
             double charger = 0.7;       // whine, whistle and blow-off
         };
         // "outside", "exhaust", "intake" (open air box) "engine" or "turbo" (0.3 m from it)
@@ -125,6 +126,10 @@ class PistonEngineSimulator : public Simulator {
         double m_stiffWallLow0 = 0, m_stiffWallLow1 = 0;    // walls of closed intakes
         std::vector<CompressorNoise> m_compressorNoise;     // per charger
         std::vector<BlowOffNoise> m_blowOffNoise;
+        // Open pipes of external wastegates, per exhaust
+        std::vector<FlowNoise> m_wastegateNoise, m_wastegateJet;
+        std::vector<PulseTurbulence> m_wastegateTurbulence;
+        std::vector<double> m_wastegateSound, m_lastWastegateSound;
         Microphone m_microphone;
         double m_airbox = 0;                    // state of the air box filter
         IdleController m_idle;

@@ -26,9 +26,7 @@ void NetworkStepper::build(
         for (int k = 0; k < network.boundaryCount(); ++k) m_boundaries.push_back({ i, k });
         for (int k = 0; k < network.pipeCount(); ++k) {
             const bool primary = k < network.primaryCount();
-            const Pipe1D &pipe = primary
-                ? network.m_primaries[k].pipe
-                : *network.m_collector[k - network.primaryCount()];
+            const Pipe1D &pipe = network.pipe(k);
             const GasSystem *port = primary ? network.m_primaries[k].spec.port : nullptr;
 
             Group *group = nullptr;

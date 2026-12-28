@@ -227,6 +227,63 @@ TEST(ExhaustNetworkTests, MassConservationOneSecond) {
     EXPECT_NEAR(net.massIn(), added - (portMass - portMass0), 1e-9 * added);
 }
 
+namespace {
+    // Lets a fixed area of both paths through
+    class FixedTurbine : public ExhaustTurbine {
+        public:
+            virtual double turbineFlow(double p0, double T0, double p1, double, double *work) override {
+                *work = 0;
+                return 2E-4 * (p0 - p1) / std::sqrt(287.0 * T0);
+            }
+            virtual double externalWastegateArea() const override { return area; }
+            double area = 3E-4;
+    };
+}
+
+// What passes an external wastegate leaves through its own pipe and nothing gets lost
+TEST(ExhaustNetworkTests, ExternalWastegateConservesMass) {
+    PulsedPorts ports;
+    ExhaustNetwork net;
+    ExhaustNetwork::PrimarySpec spec;
+    spec.length = 0.4;
+    spec.diameter = 0.04;
+    spec.orificeArea = 8e-4;
+    for (int i = 0; i < 4; ++i) {
+        spec.port = &ports.port[i];
+        net.addPrimary(spec);
+    }
+    FixedTurbine turbine;
+    ExhaustNetwork::Parameters np = fourIntoOne();
+    np.collectorSections.insert(np.collectorSections.begin(), { 0.15, 0.045, 0.045 });
+    np.turbine = &turbine;
+    np.wastegatePipeLength = 0.5;
+    net.build(np);
+    ASSERT_TRUE(net.hasWastegatePipe());
+
+    const auto mass = [&] {
+        double m = net.totalMass();
+        for (int i = 0; i < 4; ++i) m += ports.port[i].mass();
+        return m;
+    };
+    const double before = mass();
+    const double dt = 1E-4;
+    double added = 0, wastegate = 0, open = 0, shut = 0;
+    for (int i = 0; i < 6000; ++i) {
+        if (i == 3000) { turbine.area = 0; wastegate = 0; }
+        added += ports.drive(i * dt, dt, true);
+        net.advance(dt);
+        net.finishStep();
+        wastegate += net.wastegateMassFlow() * dt;
+        (i < 3000 ? open : shut) = wastegate;
+        ASSERT_FALSE(std::isnan(net.totalMass()));
+    }
+
+    EXPECT_GT(open, 0.1 * added / 2);
+    EXPECT_EQ(shut, 0.0);
+    EXPECT_NEAR(mass() - before + net.massOut(), added, 1e-9 * added);
+    EXPECT_GT(added, 0.003);
+}
+
 // Energy conservation of the port boundary. Total energy (port internal + bulk kinetic energy, plus the pipes'
 // total energy) is conserved: gas leaving the port takes its enthalpy and its share of the port's bulk kinetic
 // energy into the pipe as total energy; gas coming back from the pipe brings its stagnation enthalpy, and the
